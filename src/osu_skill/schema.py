@@ -36,14 +36,40 @@ OBJECT_TYPES = [
 # Column names
 # ---------------------------------------------------------------------------
 
+# shared
 REPLAY_ID = "replay_id"
 PLAYED_AT = "played_at"
 BEATMAP_HASH = "beatmap_hash" # MD5 of the .osu file - 32-char hex + always lowercase
 MODS = "mods"
+
+# replays
+MODE = "mode"
+N300 = "n300"
+N100 = "n100"
+N50 = "n50"
+MISSCOUNT = "misscount"
 MAX_COMBO = "max_combo"
 SCORE = "score"
 SOURCE_FILE = "source_file"
 GAME_VERSION= "game_version"
+
+# hit events
+OBJECT_INDEX = "object_index"  # position of the object in the map, from 0
+OBJECT_TYPE = "object_type"
+OBJECT_TIME = "object_time"    # when the object should be hit (scaled timeline)
+HIT_ERROR = "hit_error"        # key press time - object time
+RESULT = "result"
+
+# Map strains
+SECTION_INDEX = "section_index"
+SECTION_START = "section_start"
+AIM_STRAIN = "aim_strain"
+SPEED_STRAIN = "speed_strain"
+
+# Breaks
+BREAK_START = "break_start"
+BREAK_END = "break_end"
+
 
 # ---------------------------------------------------------------------------
 # Tables
@@ -57,51 +83,75 @@ REPLAYS = {
         PLAYED_AT: "datetime64[ns, UTC]",
         BEATMAP_HASH: "string",
         MODS: "int64",
+        MODE: "int64",          # 0 = standard
+        N300: "int64",
+        N100: "int64",
+        N50: "int64",
+        MISSCOUNT: "int64",
         MAX_COMBO: "int64",
         SCORE: "int64",
+        GAME_VERSION: "int64",
         SOURCE_FILE: "string",
-        GAME_VERSION: "string",
     },
     "key": [REPLAY_ID],
+    "nullable": [],
 }
-
 HIT_EVENTS = {
     "columns": {
-        REPLAY_ID: "TODO",
-        # TODO: object index, object type, object time, hit time/error, result
+        REPLAY_ID: "string",
+        OBJECT_INDEX: "int64",
+        OBJECT_TYPE: "category",
+        OBJECT_TIME: "float64",  # scaling by DT gives ms as a fracftion
+        HIT_ERROR: "Float64",    
+        RESULT: "category",
     },
-    "key": [
-        # TODO: which columns uniquely identify a row?
-    ],
+    "key": [REPLAY_ID, OBJECT_INDEX],
+    "nullable": [HIT_ERROR],
 }
 
+# one row per map + mods + strain
 MAP_STRAINS = {
     "columns": {
-        BEATMAP_HASH: "TODO",
-        MODS: "TODO",
-        # TODO: section index, section start time, one column per skill strain
+        BEATMAP_HASH: "string",
+        MODS: "int64",
+        SECTION_INDEX: "int64",
+        SECTION_START: "float64",
+        AIM_STRAIN: "float64",
+        SPEED_STRAIN: "float64",
     },
-    "key": [
-        # TODO
-    ],
+    "key": [BEATMAP_HASH, MODS, SECTION_INDEX],
+    "nullable": [],
 }
 
+# one row per hit object per play with play info and section strain
 ALIGNED_HITS = {
     "columns": {
-        # TODO: hit_events columns + played_at, mods, strain values for the section
+        REPLAY_ID: "string",
+        OBJECT_INDEX: "int64",
+        PLAYED_AT: "datetime64[ns, UTC]",
+        BEATMAP_HASH: "string",
+        MODS: "int64",
+        OBJECT_TYPE: "category",
+        OBJECT_TIME: "float64",
+        HIT_ERROR: "Float64",
+        RESULT: "category",
+        SECTION_INDEX: "int64",
+        AIM_STRAIN: "float64",
+        SPEED_STRAIN: "float64",
     },
-    "key": [
-        # TODO
-    ],
+    "key": [REPLAY_ID, OBJECT_INDEX],
+    "nullable": [HIT_ERROR],
 }
 
+# one row per break in play history
+# calculated from BREAK_END - BREAK_START
 BREAKS = {
     "columns": {
-        # TODO: start, end, length
+        BREAK_START: "datetime64[ns, UTC]",
+        BREAK_END: "datetime64[ns, UTC]",
     },
-    "key": [
-        # TODO
-    ],
+    "key": [BREAK_START],
+    "nullable": [],
 }
 
 
