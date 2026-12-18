@@ -1,7 +1,14 @@
 # Data
 data/**
 !data/**/
+!data/**/*.py
 !data/**/.gitkeep
+
+# Excluded datasets
+data/raw/
+data/processed/
+data/maps/
+data/__pycache__/
 
 # Byte-compiled files
 __pycache__/
@@ -50,3 +57,8 @@ tempCodeRunnerFile.py
 .DS_Store
 Thumbs.db
 *:Zone.Identifier
+data/raw/
+data/processed/
+data/maps/
+data/__pycache__/
+*.pyc
