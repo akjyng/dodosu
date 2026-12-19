@@ -327,6 +327,34 @@ def get_slider_position(slider, current_time):
     return path[-1]
 
 
+def get_slider_outline(path, radius):
+    left_edge = []
+    right_edge = []
+
+    for i, (x, y) in enumerate(path):
+        if i == 0:
+            dx = path[1][0] - x
+            dy = path[1][1] - y
+        elif i == len(path) - 1:
+            dx = x - path[i - 1][0]
+            dy = y - path[i - 1][1]
+        else:
+            dx = path[i + 1][0] - path[i - 1][0]
+            dy = path[i + 1][1] - path[i - 1][1]
+
+        length = (dx ** 2 + dy ** 2) ** 0.5
+
+        if length == 0:
+            continue
+
+        nx = -dy / length
+        ny = dx / length
+
+        left_edge.append((x + nx * radius, y + ny * radius))
+        right_edge.append((x - nx * radius, y - ny * radius))
+
+    return left_edge, right_edge
+
 
 def draw_map_objects(screen, objects, current_time, preempt, cs):
     for obj in objects:
@@ -379,34 +407,36 @@ def draw_map_objects(screen, objects, current_time, preempt, cs):
                 )
                 for px, py in path
             ]
-
-            # Draw the slider body with transparency.
+            # Draw the two blue outer edges of the slider trail.
             if len(screen_points) >= 2:
-                slider_layer = pygame.Surface(
-                    (WINDOW_WIDTH, WINDOW_HEIGHT),
-                    pygame.SRCALPHA,
-                )
-
-                pygame.draw.lines(
-                    slider_layer,
-                    (80, 180, 255, 65),
-                    False,
+                left_edge, right_edge = get_slider_outline(
                     screen_points,
-                    3,
+                    radius,
                 )
 
-                pygame.display.get_surface().blit(
-                    slider_layer,
-                    (0, 0),
-                )
+                if len(left_edge) >= 2:
+                    pygame.draw.lines(
+                        screen,
+                        BLUE,
+                        False,
+                        left_edge,
+                        2,
+                    )
 
-            # Slider head.
+                    pygame.draw.lines(
+                        screen,
+                        BLUE,
+                        False,
+                        right_edge,
+                        2,
+                    )
+            # Slider head outline.
             pygame.draw.circle(
                 screen,
                 (80, 180, 255),
                 (x, y),
                 radius,
-                3,
+                2,
             )
 
             if approach_radius > radius:
@@ -418,24 +448,17 @@ def draw_map_objects(screen, objects, current_time, preempt, cs):
                     2,
                 )
 
-            # Transparent circular slider endpoint.
+            # Grey slider endpoint.
             end_x = FIELD_X + int(obj["end_x"] * FIELD_SCALE)
             end_y = FIELD_Y + int(obj["end_y"] * FIELD_SCALE)
 
-            end_layer = pygame.Surface(
-                (WINDOW_WIDTH, WINDOW_HEIGHT),
-                pygame.SRCALPHA,
-            )
-
             pygame.draw.circle(
-                end_layer,
-                (80, 180, 255, 65),
+                screen,
+                GREY,
                 (end_x, end_y),
                 radius,
                 2,
             )
-
-            screen.blit(end_layer, (0, 0))
 
             # Slider ball follows the path during playback.
             if start_time <= current_time <= end_time:
