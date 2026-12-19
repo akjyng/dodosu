@@ -258,7 +258,8 @@ def select_replay(screen, clock, font, small_font, replays):
 # --------------------------------------------------
 
 
-def draw_map_objects(screen, objects, current_time, preempt):
+def draw_map_objects(screen, objects, current_time, preempt, cs):
+    circle_radius = int((108.8 - 8.96 * cs) * FIELD_SCALE / 2)
     for obj in objects:
         start_time = obj["time"]
         approach_start = start_time - preempt
@@ -282,20 +283,21 @@ def draw_map_objects(screen, objects, current_time, preempt):
                 screen,
                 (220, 100, 180),
                 (x, y),
-                20,
+                circle_radius,
                 3,
             )
 
             # Shrinking approach circle.
-            approach_radius = int(60 - 40 * progress)
+            approach_radius = int(circle_radius * (3 - 2 * progress))
 
-            pygame.draw.circle(
-                screen,
-                (220, 100, 180),
-                (x, y),
-                approach_radius,
-                2,
-            )
+            if approach_radius > circle_radius:
+                pygame.draw.circle(
+                    screen,
+                    (220, 100, 180),
+                    (x, y),
+                    approach_radius,
+                    2,
+                )
 
         elif obj["type"] == "slider":
             points = [
@@ -319,19 +321,20 @@ def draw_map_objects(screen, objects, current_time, preempt):
                 screen,
                 (80, 180, 255),
                 (x, y),
-                20,
+                circle_radius,
                 3,
             )
 
-            approach_radius = int(60 - 40 * progress)
+            approach_radius = int(circle_radius * (3 - 2 * progress))
 
-            pygame.draw.circle(
-                screen,
-                (80, 180, 255),
-                (x, y),
-                approach_radius,
-                2,
-            )
+            if approach_radius > circle_radius:
+                pygame.draw.circle(
+                    screen,
+                    (80, 180, 255),
+                    (x, y),
+                    approach_radius,
+                    2,
+                )
 
         elif obj["type"] == "spinner":
             pygame.draw.circle(
@@ -414,6 +417,7 @@ def play_replay(screen, clock, font, small_font, replay, frames, map_objects, ma
             map_objects,
             target_time,
             map_info["preempt"],
+            map_info["cs"],
         )
         draw_text(
             screen,
