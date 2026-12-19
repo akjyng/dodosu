@@ -238,10 +238,168 @@ fn get_beatmap_objects<'py>(
     Ok(objects)
 }
 
+#[pyfunction]
+fn get_processed_beatmap<'py>(
+    py: Python<'py>,
+    beatmap_path: &str,
+    mod_bits: u32,
+    classic: bool,
+) -> PyResult<Bound<'py, PyDict>> {
+    use osu_replay_judge::process::{NestedKind, ProcKind};
+
+    let content = std::fs::read_to_string(beatmap_path)
+    .map_err(|e| PyValueError::new_err(e.to_string()))?;
+
+    let map = beatmap::decode(&content)
+    .map_err(PyValueError::new_err)?;
+
+    // Use the same mod interpretation and processing as the judge.
+    let mods = Mods::from_legacy(mod_bits, classic)
+    .map_err(PyValueError::new_err)?;
+
+    let difficulty = process::apply_difficulty_mods(
+        map.difficulty,
+        mods.hard_rock,
+        mods.easy,
+    );
+
+    let processed = process::process(
+        &map,
+        difficulty,
+        mods.classic_slider_behaviour,
+        mods.hard_rock,
+    );
+
+    let result = PyDict::new(py);
+
+    result.set_item("ar", processed.difficulty.ar)?;
+    result.set_item("cs", processed.difficulty.cs)?;
+    result.set_item("od", processed.difficulty.od)?;
+    result.set_item("hp", processed.difficulty.hp)?;
+    result.set_item("slider_multiplier", processed.difficulty.slider_multiplier)?;
+    result.set_item("slider_tick_rate", processed.difficulty.slider_tick_rate)?;
+
+    let mut objects = Vec::new();
+
+    for object in &processed.objects {
+        let item = PyDict::new(py);
+
+        let stack_offset = object.stack_offset();
+        let head_position = object.stacked_position();
+        let tail_position = object.end_position + stack_offset;
+
+        item.set_item("start_time", object.start_time)?;
+        item.set_item("end_time", object.end_time)?;
+        item.set_item("duration", object.end_time - object.start_time)?;
+
+        item.set_item("x", head_position.x)?;
+        item.set_item("y", head_position.y)?;
+        item.set_item("end_x", tail_position.x)?;
+        item.set_item("end_y", tail_position.y)?;
+
+        item.set_item("stack_height", object.stack_height)?;
+        item.set_item("scale", object.scale)?;
+        item.set_item("radius", object.radius)?;
+        item.set_item("time_preempt", object.time_preempt)?;
+
+        item.set_item("new_combo", object.new_combo)?;
+        item.set_item("combo_index", object.combo_index_with_offsets)?;
+        item.set_item("index_in_combo", object.index_in_current_combo)?;
+
+        match &object.kind {
+            ProcKind::Circle => {
+                item.set_item("type", "circle")?;
+            }
+
+            ProcKind::Spinner {
+                spins_required,
+                maximum_bonus_spins,
+                ticks,
+            } => {
+                item.set_item("type", "spinner")?;
+                item.set_item("spins_required", spins_required)?;
+                item.set_item("maximum_bonus_spins", maximum_bonus_spins)?;
+                item.set_item("spinner_ticks", ticks)?;
+            }
+
+            ProcKind::Slider {
+                path,
+                nested,
+                velocity,
+                span_count,
+                span_duration,
+                duration,
+            } => {
+                item.set_item("type", "slider")?;
+                item.set_item("velocity", velocity)?;
+                item.set_item("span_count", span_count)?;
+                item.set_item("span_duration", span_duration)?;
+                item.set_item("duration", duration)?;
+
+                // Calculated path points are relative to the slider head.
+                // Convert them to absolute, stacked playfield coordinates.
+                let path_points: Vec<(f32, f32)> = path
+                .calculated_path()
+                .iter()
+                .map(|point| {
+                    let absolute = head_position + *point;
+                    (absolute.x, absolute.y)
+                })
+                .collect();
+
+                item.set_item("path", path_points)?;
+
+                // Export every nested slider event with its actual position.
+                let events: Vec<(
+                    String,
+                    f64,
+                    usize,
+                    f64,
+                    f64,
+                    f32,
+                    f32,
+                )> = nested
+                .iter()
+                .map(|event| {
+                    let kind = match event.kind {
+                        NestedKind::Head => "head",
+                        NestedKind::Tick => "tick",
+                        NestedKind::Repeat => "repeat",
+                        NestedKind::Tail => "tail",
+                    };
+
+                    let position =
+                    head_position + path.position_at(event.path_progress);
+
+                    (
+                        kind.to_string(),
+                     event.time,
+                     event.span_index,
+                     event.span_start_time,
+                     event.path_progress,
+                     position.x,
+                     position.y,
+                    )
+                })
+                .collect();
+
+                item.set_item("events", events)?;
+            }
+        }
+
+        objects.push(item);
+    }
+
+    result.set_item("objects", objects)?;
+
+    Ok(result)
+}
+
 #[pymodule]
 fn dodosu_rs(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(get_replay_data, m)?)?;
     m.add_function(wrap_pyfunction!(judge_replay, m)?)?;
     m.add_function(wrap_pyfunction!(get_beatmap_objects, m)?)?;
+    m.add_function(wrap_pyfunction!(get_processed_beatmap, m)?)?;
     Ok(())
 }

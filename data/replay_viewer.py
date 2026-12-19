@@ -257,40 +257,110 @@ def select_replay(screen, clock, font, small_font, replays):
 # Replay playback
 # --------------------------------------------------
 
+def get_slider_position(slider, current_time):
+    """
+    Calculate the slider ball position using the processed path.
+
+    Uses cumulative path distance so progress follows the curve
+    rather than simply interpolating between point indices.
+    """
+
+    path = slider["path"]
+
+    if len(path) < 2:
+        return slider["x"], slider["y"]
+
+    span_duration = slider["span_duration"]
+    span_count = slider["span_count"]
+
+    if span_duration <= 0:
+        return slider["x"], slider["y"]
+
+    elapsed = current_time - slider["start_time"]
+
+    span_index = min(
+        int(elapsed / span_duration),
+        span_count - 1,
+    )
+
+    span_progress = (elapsed - span_index * span_duration) / span_duration
+    span_progress = max(0.0, min(1.0, span_progress))
+
+    # Reverse direction on alternating spans.
+    if span_index % 2 == 1:
+        span_progress = 1.0 - span_progress
+
+    # Calculate cumulative distances along the path.
+    distances = [0.0]
+
+    for i in range(1, len(path)):
+        px1, py1 = path[i - 1]
+        px2, py2 = path[i]
+
+        segment_length = ((px2 - px1) ** 2 + (py2 - py1) ** 2) ** 0.5
+        distances.append(distances[-1] + segment_length)
+
+    total_length = distances[-1]
+
+    if total_length == 0:
+        return path[0]
+
+    target_distance = total_length * span_progress
+
+    for i in range(1, len(path)):
+        if distances[i] >= target_distance:
+            segment_length = distances[i] - distances[i - 1]
+
+            if segment_length == 0:
+                return path[i]
+
+            progress = (
+                (target_distance - distances[i - 1])
+                / segment_length
+            )
+
+            x = path[i - 1][0] + (path[i][0] - path[i - 1][0]) * progress
+            y = path[i - 1][1] + (path[i][1] - path[i - 1][1]) * progress
+
+            return x, y
+
+    return path[-1]
+
+
 
 def draw_map_objects(screen, objects, current_time, preempt, cs):
-    circle_radius = int((108.8 - 8.96 * cs) * FIELD_SCALE / 2)
     for obj in objects:
-        start_time = obj["time"]
-        approach_start = start_time - preempt
+        start_time = obj["start_time"]
+        end_time = obj["end_time"]
 
-        # Don't show the object before its approach time.
+        approach_start = start_time - obj["time_preempt"]
+
         if current_time < approach_start:
             continue
 
-        # Keep sliders and spinners visible until they finish.
-        end_time = obj.get("end_time", start_time)
-
         if current_time > end_time:
             continue
-        progress = (current_time - approach_start) / preempt
+
+        progress = (current_time - approach_start) / obj["time_preempt"]
+        progress = max(0.0, min(1.0, progress))
 
         x = FIELD_X + int(obj["x"] * FIELD_SCALE)
         y = FIELD_Y + int(obj["y"] * FIELD_SCALE)
+
+        radius = max(1, int(obj["radius"] * FIELD_SCALE))
+
+        approach_radius = int(radius * (3 - 2 * progress))
 
         if obj["type"] == "circle":
             pygame.draw.circle(
                 screen,
                 (220, 100, 180),
                 (x, y),
-                circle_radius,
+                radius,
                 3,
             )
 
-            # Shrinking approach circle.
-            approach_radius = int(circle_radius * (3 - 2 * progress))
-
-            if approach_radius > circle_radius:
+            if approach_radius > radius:
                 pygame.draw.circle(
                     screen,
                     (220, 100, 180),
@@ -300,34 +370,46 @@ def draw_map_objects(screen, objects, current_time, preempt, cs):
                 )
 
         elif obj["type"] == "slider":
-            points = [
+            path = obj["path"]
+
+            screen_points = [
                 (
                     FIELD_X + int(px * FIELD_SCALE),
                     FIELD_Y + int(py * FIELD_SCALE),
                 )
-                for px, py in obj["control_points"]
+                for px, py in path
             ]
 
-            if len(points) >= 2:
-                pygame.draw.lines(
-                    screen,
-                    (80, 180, 255),
-                    False,
-                    points,
-                    12,
+            # Draw the slider body with transparency.
+            if len(screen_points) >= 2:
+                slider_layer = pygame.Surface(
+                    (WINDOW_WIDTH, WINDOW_HEIGHT),
+                    pygame.SRCALPHA,
                 )
 
+                pygame.draw.lines(
+                    slider_layer,
+                    (80, 180, 255, 65),
+                    False,
+                    screen_points,
+                    3,
+                )
+
+                pygame.display.get_surface().blit(
+                    slider_layer,
+                    (0, 0),
+                )
+
+            # Slider head.
             pygame.draw.circle(
                 screen,
                 (80, 180, 255),
                 (x, y),
-                circle_radius,
+                radius,
                 3,
             )
 
-            approach_radius = int(circle_radius * (3 - 2 * progress))
-
-            if approach_radius > circle_radius:
+            if approach_radius > radius:
                 pygame.draw.circle(
                     screen,
                     (80, 180, 255),
@@ -336,14 +418,76 @@ def draw_map_objects(screen, objects, current_time, preempt, cs):
                     2,
                 )
 
+            # Transparent circular slider endpoint.
+            end_x = FIELD_X + int(obj["end_x"] * FIELD_SCALE)
+            end_y = FIELD_Y + int(obj["end_y"] * FIELD_SCALE)
+
+            end_layer = pygame.Surface(
+                (WINDOW_WIDTH, WINDOW_HEIGHT),
+                pygame.SRCALPHA,
+            )
+
+            pygame.draw.circle(
+                end_layer,
+                (80, 180, 255, 65),
+                (end_x, end_y),
+                radius,
+                2,
+            )
+
+            screen.blit(end_layer, (0, 0))
+
+            # Slider ball follows the path during playback.
+            if start_time <= current_time <= end_time:
+                ball_x, ball_y = get_slider_position(
+                    obj,
+                    current_time,
+                )
+
+                ball_screen_x = FIELD_X + int(ball_x * FIELD_SCALE)
+                ball_screen_y = FIELD_Y + int(ball_y * FIELD_SCALE)
+
+                pygame.draw.circle(
+                    screen,
+                    WHITE,
+                    (ball_screen_x, ball_screen_y),
+                    max(2, radius // 2),
+                )
+
+                pygame.draw.circle(
+                    screen,
+                    (80, 180, 255),
+                    (ball_screen_x, ball_screen_y),
+                    radius,
+                    3,
+                )
+
+            # Mark slider repeat points.
+            for event in obj["events"]:
+                event_type, event_time = event[0], event[1]
+
+                if event_type == "repeat" and current_time <= event_time:
+                    repeat_x = FIELD_X + int(event[5] * FIELD_SCALE)
+                    repeat_y = FIELD_Y + int(event[6] * FIELD_SCALE)
+
+                    pygame.draw.circle(
+                        screen,
+                        WHITE,
+                        (repeat_x, repeat_y),
+                        max(2, radius // 3),
+                        2,
+                    )
+
+
         elif obj["type"] == "spinner":
             pygame.draw.circle(
                 screen,
                 (240, 190, 70),
                 (x, y),
-                35,
+                radius,
                 3,
             )
+
 
 
 
