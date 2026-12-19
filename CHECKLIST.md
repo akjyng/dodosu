@@ -1,11 +1,11 @@
 ## gheanfoil: data pipeline, plots & experiments
 
 ### Setup
-- [ ] Setup python virtual env, confirm it runs
-- [ ] Review schema draft and comment before it's finalised
+- [x] Setup python virtual env, confirm it runs
+- [x] Review schema draft and comment before it's finalised
 
 ### Replay parsing
-- [ ] Pick a replay parsing library and parse a handful of .osr files by hand
+- [x] Pick a replay parsing library and parse a handful of .osr files by hand
 - [ ] Run the parser over all ~22k replays; log and count any failures
 - [ ] Extract per-replay metadata: timestamp, beatmap hash, mods, mode, score/acc/misses
 - [ ] Extract per-replay hit events: time of each hit/miss and its result (300/100/50/miss)
