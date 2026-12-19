@@ -1,4 +1,4 @@
-import pandas as pd
+import polars as pl
 
 SCHEMA_VERSION = 1
 
@@ -10,7 +10,6 @@ SCHEMA_VERSION = 1
 TIME_UNIT = "ms"          
 TIMELINE = "SCALED"       # e.g. DT will be time / 1.5
 TIMEZONE = "UTC"          
-MISSING_VALUE = pd.NA     # null
 
 
 # ---------------------------------------------------------------------------
@@ -30,6 +29,10 @@ HIT_RESULTS = [
 OBJECT_TYPES = [
     "HIT_CIRCLE", "SLIDER", "SPINNER"
 ]
+
+HIT_RESULT_DTYPE = pl.Enum(HIT_RESULTS)
+OBJECT_TYPE_DTYPE = pl.Enum(OBJECT_TYPES)
+TIMESTAMP_DTYPE = pl.Datetime(time_unit="us", time_zone=TIMEZONE)
 
 
 # ---------------------------------------------------------------------------
@@ -79,31 +82,31 @@ BREAK_END = "break_end"
 # one row per play
 REPLAYS = {
     "columns": {
-        REPLAY_ID: "string",
-        PLAYED_AT: "datetime64[ns, UTC]",
-        BEATMAP_HASH: "string",
-        MODS: "int64",
-        MODE: "int64",          # 0 = standard
-        N300: "int64",
-        N100: "int64",
-        N50: "int64",
-        MISSCOUNT: "int64",
-        MAX_COMBO: "int64",
-        SCORE: "int64",
-        GAME_VERSION: "int64",
-        SOURCE_FILE: "string",
+        REPLAY_ID: pl.String,
+        PLAYED_AT: TIMESTAMP_DTYPE,
+        BEATMAP_HASH: pl.String,
+        MODS: pl.Int64,
+        MODE: pl.Int64,          # 0 = standard
+        N300: pl.Int64,
+        N100: pl.Int64,
+        N50: pl.Int64,
+        MISSCOUNT: pl.Int64,
+        MAX_COMBO: pl.Int64,
+        SCORE: pl.Int64,
+        GAME_VERSION: pl.Int64,
+        SOURCE_FILE: pl.String,
     },
     "key": [REPLAY_ID],
     "nullable": [],
 }
 HIT_EVENTS = {
     "columns": {
-        REPLAY_ID: "string",
-        OBJECT_INDEX: "int64",
-        OBJECT_TYPE: "category",
-        OBJECT_TIME: "float64",  # scaling by DT gives ms as a fracftion
-        HIT_ERROR: "Float64",    
-        RESULT: "category",
+        REPLAY_ID: pl.String,
+        OBJECT_INDEX: pl.Int64,
+        OBJECT_TYPE: OBJECT_TYPE_DTYPE,
+        OBJECT_TIME: pl.Float64,  # scaling by DT gives ms as a fraction
+        HIT_ERROR: pl.Float64,    
+        RESULT: HIT_RESULT_DTYPE,
     },
     "key": [REPLAY_ID, OBJECT_INDEX],
     "nullable": [HIT_ERROR],
@@ -112,12 +115,12 @@ HIT_EVENTS = {
 # one row per map + mods + strain
 MAP_STRAINS = {
     "columns": {
-        BEATMAP_HASH: "string",
-        MODS: "int64",
-        SECTION_INDEX: "int64",
-        SECTION_START: "float64",
-        AIM_STRAIN: "float64",
-        SPEED_STRAIN: "float64",
+        BEATMAP_HASH: pl.String,
+        MODS: pl.Int64,
+        SECTION_INDEX: pl.Int64,
+        SECTION_START: pl.Float64,
+        AIM_STRAIN: pl.Float64,
+        SPEED_STRAIN: pl.Float64,
     },
     "key": [BEATMAP_HASH, MODS, SECTION_INDEX],
     "nullable": [],
@@ -126,18 +129,18 @@ MAP_STRAINS = {
 # one row per hit object per play with play info and section strain
 ALIGNED_HITS = {
     "columns": {
-        REPLAY_ID: "string",
-        OBJECT_INDEX: "int64",
-        PLAYED_AT: "datetime64[ns, UTC]",
-        BEATMAP_HASH: "string",
-        MODS: "int64",
-        OBJECT_TYPE: "category",
-        OBJECT_TIME: "float64",
-        HIT_ERROR: "Float64",
-        RESULT: "category",
-        SECTION_INDEX: "int64",
-        AIM_STRAIN: "float64",
-        SPEED_STRAIN: "float64",
+        REPLAY_ID: pl.String,
+        OBJECT_INDEX: pl.Int64,
+        PLAYED_AT: TIMESTAMP_DTYPE,
+        BEATMAP_HASH: pl.String,
+        MODS: pl.Int64,
+        OBJECT_TYPE: OBJECT_TYPE_DTYPE,
+        OBJECT_TIME: pl.Float64,
+        HIT_ERROR: pl.Float64,
+        RESULT: HIT_RESULT_DTYPE,
+        SECTION_INDEX: pl.Int64,
+        AIM_STRAIN: pl.Float64,
+        SPEED_STRAIN: pl.Float64,
     },
     "key": [REPLAY_ID, OBJECT_INDEX],
     "nullable": [HIT_ERROR],
@@ -147,8 +150,8 @@ ALIGNED_HITS = {
 # calculated from BREAK_END - BREAK_START
 BREAKS = {
     "columns": {
-        BREAK_START: "datetime64[ns, UTC]",
-        BREAK_END: "datetime64[ns, UTC]",
+        BREAK_START: TIMESTAMP_DTYPE,
+        BREAK_END: TIMESTAMP_DTYPE,
     },
     "key": [BREAK_START],
     "nullable": [],

@@ -41,13 +41,13 @@
 ## akjyng: lead, core analysis & evaluation
 
 ### Repo setup
-- [ ] Turn on branch protection for main (PRs only)
-- [ ] Add .gitignore + .gitkeep files in data/raw, data/maps, data/processed
-- [ ] Set up the folder skeleton (src/osu_skill/, scripts/, notebooks/, tests/)
-- [ ] Add .env.example with the path settings
+- [✓] Turn on branch protection for main (PRs only)
+- [✓] Add .gitignore + .gitkeep files in data/raw, data/maps, data/processed
+- [✓] Set up the folder skeleton (src/osu_skill/, scripts/, notebooks/, tests/)
+- [✓] Add .env.example with the path settings
 
 ### Lead duties (ongoing)
-- [ ] Turn ghean's list into GitHub Issues, each with input, output and "done when"
+- [✓] Turn ghean's list into GitHub Issues, each with input, output and "done when"
 - [ ] Review his PRs promptly (he's blocked while waiting)
 - [ ] Define what counts as a break, so he can build break detection
 
@@ -59,7 +59,7 @@
 - [ ] Write a short inventory summary and share it with ghean
 
 ### Schema (you draft, he reviews)
-- [ ] Draft schema.py: replay metadata table, hit events table, per-map strain table, aligned per-hit table
+- [✓] Draft schema.py: replay metadata table, hit events table, per-map strain table, aligned per-hit table
 - [ ] Get ghean's review, then merge it as its own PR
 - [ ] Build small fake tables matching the schema, to work against before real data lands
 
