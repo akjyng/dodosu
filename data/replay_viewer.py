@@ -267,10 +267,11 @@ def draw_map_objects(screen, objects, current_time, preempt):
         if current_time < approach_start:
             continue
 
-        # For now, hide it once it reaches its hit time.
-        if current_time > start_time:
-            continue
+        # Keep sliders and spinners visible until they finish.
+        end_time = obj.get("end_time", start_time)
 
+        if current_time > end_time:
+            continue
         progress = (current_time - approach_start) / preempt
 
         x = FIELD_X + int(obj["x"] * FIELD_SCALE)

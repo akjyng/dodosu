@@ -177,9 +177,71 @@ fn judge_replay<'py>(
     Ok(result)
 }
 
+#[pyfunction]
+fn get_beatmap_objects<'py>(
+    py: Python<'py>,
+    beatmap_path: &str,
+) -> PyResult<Vec<Bound<'py, PyDict>>> {
+    let content = std::fs::read_to_string(beatmap_path)
+    .map_err(|e| PyValueError::new_err(e.to_string()))?;
+
+    let map = beatmap::decode(&content)
+    .map_err(PyValueError::new_err)?;
+
+    let mut objects = Vec::new();
+
+    for object in &map.objects {
+        let start_time = object.start_time;
+
+        let (object_type, end_time, repeat_count) = match &object.raw {
+            beatmap::RawHitObject::Circle { .. } => {
+                ("circle", start_time, 0)
+            }
+
+            beatmap::RawHitObject::Spinner { end_time } => {
+                ("spinner", *end_time, 0)
+            }
+
+            beatmap::RawHitObject::Slider {
+                path,
+                repeat_count,
+                ..
+            } => {
+                let timing = map.timing_point_at(start_time);
+                let repeats = *repeat_count + 1;
+
+                let duration =
+                path.distance()
+                * repeats as f64
+                * timing.beat_length
+                / (
+                    100.0
+                    * map.difficulty.slider_multiplier as f64
+                    * object.slider_velocity_multiplier
+                );
+
+                ("slider", start_time + duration, *repeat_count)
+            }
+        };
+
+        let result = PyDict::new(py);
+
+        result.set_item("type", object_type)?;
+        result.set_item("start_time", start_time)?;
+        result.set_item("end_time", end_time)?;
+        result.set_item("duration", end_time - start_time)?;
+        result.set_item("repeat_count", repeat_count)?;
+
+        objects.push(result);
+    }
+
+    Ok(objects)
+}
+
 #[pymodule]
 fn dodosu_rs(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(get_replay_data, m)?)?;
     m.add_function(wrap_pyfunction!(judge_replay, m)?)?;
+    m.add_function(wrap_pyfunction!(get_beatmap_objects, m)?)?;
     Ok(())
 }

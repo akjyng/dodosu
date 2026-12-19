@@ -1,5 +1,6 @@
 
 from pathlib import Path
+import dodosu_rs
 
 
 def calculate_preempt(ar):
@@ -11,6 +12,7 @@ def calculate_preempt(ar):
 
 def load_beatmap_info(path):
     ar = 5.0
+    cs = 5.0
 
     with open(path, "r", encoding="utf-8-sig") as file:
         for line in file:
@@ -18,18 +20,23 @@ def load_beatmap_info(path):
 
             if line.startswith("ApproachRate:"):
                 ar = float(line.split(":")[1])
-                break
+
+            elif line.startswith("CircleSize:"):
+                cs = float(line.split(":")[1])
 
     return {
         "ar": ar,
+        "cs": cs,
         "preempt": calculate_preempt(ar),
     }
 
+
 def load_beatmap(path):
     """
-    Read basic hit object information from an .osu file.
+    Load hit objects from an .osu file.
 
-    Returns circles, sliders and spinners in osu! coordinates.
+    Rust handles object timing.
+    Python handles the visual data.
     """
 
     path = Path(path)
@@ -37,7 +44,12 @@ def load_beatmap(path):
     if not path.exists():
         raise FileNotFoundError(f"Beatmap not found: {path}")
 
+    # Get accurate object timings from Rust.
+    timed_objects = dodosu_rs.get_beatmap_objects(str(path))
+
     objects = []
+    object_index = 0
+
     reading_objects = False
 
     with open(path, "r", encoding="utf-8-sig") as file:
@@ -61,19 +73,15 @@ def load_beatmap(path):
 
             x = float(parts[0])
             y = float(parts[1])
-            time = int(parts[2])
             object_type = int(parts[3])
 
-            # Circle
             if object_type & 1:
-                objects.append({
+                obj = {
                     "type": "circle",
                     "x": x,
                     "y": y,
-                    "time": time,
-                })
+                }
 
-            # Slider
             elif object_type & 2:
                 curve = parts[5].split("|")
 
@@ -86,24 +94,39 @@ def load_beatmap(path):
                 slides = int(parts[6])
                 pixel_length = float(parts[7])
 
-                objects.append({
+                obj = {
                     "type": "slider",
                     "x": x,
                     "y": y,
-                    "time": time,
                     "control_points": control_points,
                     "slides": slides,
                     "pixel_length": pixel_length,
-                })
+                }
 
-            # Spinner
             elif object_type & 8:
-                objects.append({
+                obj = {
                     "type": "spinner",
                     "x": x,
                     "y": y,
-                    "time": time,
-                    "end_time": int(parts[5]),
-                })
+                }
+
+            else:
+                continue
+
+            # Attach timing information from the matching Rust object.
+            timing = timed_objects[object_index]
+
+            obj["time"] = timing["start_time"]
+            obj["end_time"] = timing["end_time"]
+            obj["duration"] = timing["duration"]
+
+            objects.append(obj)
+            object_index += 1
+
+    if object_index != len(timed_objects):
+        raise ValueError(
+            f"Object count mismatch: Python parsed {object_index}, "
+            f"Rust parsed {len(timed_objects)}"
+        )
 
     return objects
