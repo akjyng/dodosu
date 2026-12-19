@@ -1,6 +1,6 @@
 
 from pathlib import Path
-
+import math
 import pygame
 import polars as pl
 from map_loader import load_beatmap, load_beatmap_info
@@ -328,33 +328,105 @@ def get_slider_position(slider, current_time):
 
 
 def get_slider_outline(path, radius):
+    clean_path = []
+
+    for point in path:
+        if not clean_path:
+            clean_path.append(point)
+            continue
+
+        dx = point[0] - clean_path[-1][0]
+        dy = point[1] - clean_path[-1][1]
+
+        if dx * dx + dy * dy > 0.01:
+            clean_path.append(point)
+
+    if len(clean_path) < 2:
+        return [], []
+
+    directions = []
+
+    for i in range(len(clean_path) - 1):
+        dx = clean_path[i + 1][0] - clean_path[i][0]
+        dy = clean_path[i + 1][1] - clean_path[i][1]
+
+        length = math.hypot(dx, dy)
+
+        directions.append((dx / length, dy / length))
+
     left_edge = []
     right_edge = []
 
-    for i, (x, y) in enumerate(path):
-        if i == 0:
-            dx = path[1][0] - x
-            dy = path[1][1] - y
-        elif i == len(path) - 1:
-            dx = x - path[i - 1][0]
-            dy = y - path[i - 1][1]
-        else:
-            dx = path[i + 1][0] - path[i - 1][0]
-            dy = path[i + 1][1] - path[i - 1][1]
+    def add_arc(edge, x, y, start_angle, end_angle):
+        delta = end_angle - start_angle
 
-        length = (dx ** 2 + dy ** 2) ** 0.5
+        while delta > math.pi:
+            delta -= 2 * math.pi
 
-        if length == 0:
-            continue
+        while delta < -math.pi:
+            delta += 2 * math.pi
 
-        nx = -dy / length
-        ny = dx / length
+        steps = max(2, int(abs(delta) / (math.pi / 18)))
 
-        left_edge.append((x + nx * radius, y + ny * radius))
-        right_edge.append((x - nx * radius, y - ny * radius))
+        for step in range(steps + 1):
+            angle = start_angle + delta * step / steps
+
+            edge.append((
+                x + math.cos(angle) * radius,
+                y + math.sin(angle) * radius,
+            ))
+
+    # Start point.
+    dx, dy = directions[0]
+    normal_angle = math.atan2(dx, -dy)
+
+    left_edge.append((
+        clean_path[0][0] + math.cos(normal_angle) * radius,
+        clean_path[0][1] + math.sin(normal_angle) * radius,
+    ))
+
+    right_edge.append((
+        clean_path[0][0] - math.cos(normal_angle) * radius,
+        clean_path[0][1] - math.sin(normal_angle) * radius,
+    ))
+
+    # Rounded joins at every internal path point.
+    for i in range(1, len(clean_path) - 1):
+        x, y = clean_path[i]
+
+        prev_dx, prev_dy = directions[i - 1]
+        next_dx, next_dy = directions[i]
+
+        prev_angle = math.atan2(prev_dx, -prev_dy)
+        next_angle = math.atan2(next_dx, -next_dy)
+
+        add_arc(left_edge, x, y, prev_angle, next_angle)
+
+        add_arc(
+            right_edge,
+            x,
+            y,
+            prev_angle + math.pi,
+            next_angle + math.pi,
+        )
+
+    # End point.
+    dx, dy = directions[-1]
+    normal_angle = math.atan2(dx, -dy)
+
+    x, y = clean_path[-1]
+
+    left_edge.append((
+        x + math.cos(normal_angle) * radius,
+        y + math.sin(normal_angle) * radius,
+    ))
+
+    right_edge.append((
+        x - math.cos(normal_angle) * radius,
+        y - math.sin(normal_angle) * radius,
+    ))
 
     return left_edge, right_edge
-
 
 def draw_map_objects(screen, objects, current_time, preempt, cs):
     for obj in objects:
