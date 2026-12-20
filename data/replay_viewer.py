@@ -4,6 +4,121 @@ import math
 import pygame
 import polars as pl
 from map_loader import load_beatmap, load_beatmap_info
+from functools import lru_cache
+import numpy as np
+@lru_cache(maxsize=512)
+def render_slider_body(points, radius):
+    if len(points) < 2:
+        return None
+
+    points = np.asarray(points, dtype=np.float32)
+
+    margin = int(np.ceil(radius)) + 2
+
+    min_x = int(np.floor(points[:, 0].min())) - margin
+    min_y = int(np.floor(points[:, 1].min())) - margin
+    max_x = int(np.ceil(points[:, 0].max())) + margin
+    max_y = int(np.ceil(points[:, 1].max())) + margin
+
+    width = max_x - min_x + 1
+    height = max_y - min_y + 1
+
+    if width <= 0 or height <= 0:
+        return None
+
+    pixel_x, pixel_y = np.meshgrid(
+        np.arange(width, dtype=np.float32) + min_x + 0.5,
+        np.arange(height, dtype=np.float32) + min_y + 0.5,
+        indexing="xy",
+    )
+
+    coverage = np.zeros((height, width), dtype=np.float32)
+
+    # osu! PathPrepass: maximum blending of segment coverage.
+    for i in range(len(points) - 1):
+        start = points[i]
+        end = points[i + 1]
+
+        dx = end[0] - start[0]
+        dy = end[1] - start[1]
+
+        length_squared = dx * dx + dy * dy
+
+        if length_squared < 0.000001:
+            distance = np.sqrt(
+                (pixel_x - start[0]) ** 2
+                + (pixel_y - start[1]) ** 2
+            )
+        else:
+            t = (
+                (pixel_x - start[0]) * dx
+                + (pixel_y - start[1]) * dy
+            ) / length_squared
+
+            t = np.clip(t, 0.0, 1.0)
+
+            closest_x = start[0] + t * dx
+            closest_y = start[1] + t * dy
+
+            distance = np.sqrt(
+                (pixel_x - closest_x) ** 2
+                + (pixel_y - closest_y) ** 2
+            )
+
+        segment_coverage = np.clip(
+            1.0 - distance / radius,
+            0.0,
+            1.0,
+        )
+
+        coverage = np.maximum(coverage, segment_coverage)
+
+    # Default osu! slider body gradient.
+    border_portion = 0.128
+    gradient_portion = 1.0 - border_portion
+    aa_portion = 0.02
+
+    accent = np.array(BLUE, dtype=np.float32)
+    border = np.array((25, 35, 55), dtype=np.float32)
+
+    is_border = coverage <= border_portion
+
+    progress = np.clip(
+        (coverage - border_portion) / gradient_portion,
+        0.0,
+        1.0,
+    )
+
+    accent_alpha = 0.8 - 0.5 * progress
+
+    alpha = np.where(
+        is_border,
+        1.0,
+        accent_alpha,
+    )
+
+    # SmoothPath texture's outer-edge antialiasing.
+    alpha *= np.clip(coverage / aa_portion, 0.0, 1.0)
+
+    rgb = np.empty((height, width, 3), dtype=np.uint8)
+
+    rgb[:] = accent.astype(np.uint8)
+    rgb[is_border] = border.astype(np.uint8)
+
+    alpha = np.clip(alpha * 255.0, 0, 255).astype(np.uint8)
+
+    surface = pygame.Surface((width, height), pygame.SRCALPHA)
+
+    rgb_view = pygame.surfarray.pixels3d(surface)
+    alpha_view = pygame.surfarray.pixels_alpha(surface)
+
+    rgb_view[:, :, :] = np.transpose(rgb, (1, 0, 2))
+    alpha_view[:, :] = alpha.T
+
+    del rgb_view
+    del alpha_view
+
+    return surface, (min_x, min_y)
 # --------------------------------------------------
 # Configuration
 # --------------------------------------------------
@@ -327,106 +442,135 @@ def get_slider_position(slider, current_time):
     return path[-1]
 
 
-def get_slider_outline(path, radius):
-    clean_path = []
 
-    for point in path:
-        if not clean_path:
-            clean_path.append(point)
-            continue
 
-        dx = point[0] - clean_path[-1][0]
-        dy = point[1] - clean_path[-1][1]
+def get_slider_quads(points, radius):
+    precision = 0.01
+    segments = [
+        (points[i], points[i + 1])
+        for i in range(len(points) - 1)
+    ]
 
-        if dx * dx + dy * dy > 0.01:
-            clean_path.append(point)
+    if not segments:
+        return []
 
-    if len(clean_path) < 2:
-        return [], []
+    quads = []
 
-    directions = []
+    def draw_segment(segment, previous_direction, location, end_cap):
+        start, end = segment
 
-    for i in range(len(clean_path) - 1):
-        dx = clean_path[i + 1][0] - clean_path[i][0]
-        dy = clean_path[i + 1][1] - clean_path[i][1]
+        dx = end[0] - start[0]
+        dy = end[1] - start[1]
+        length_squared = dx * dx + dy * dy
 
-        length = math.hypot(dx, dy)
+        if length_squared < precision * precision:
+            direction = (1.0, 0.0)
+        else:
+            length = math.sqrt(length_squared)
+            direction = (dx / length, dy / length)
 
-        directions.append((dx / length, dy / length))
+        thickness = (-direction[1] * radius, direction[0] * radius)
+        cap = (direction[0] * radius, direction[1] * radius)
 
-    left_edge = []
-    right_edge = []
+        end_offset = cap if end_cap else (0.0, 0.0)
+        start_offset = cap
 
-    def add_arc(edge, x, y, start_angle, end_angle):
-        delta = end_angle - start_angle
+        if location == "inside":
+            start_offset = (0.0, 0.0)
 
-        while delta > math.pi:
-            delta -= 2 * math.pi
+        elif location == "end":
+            dir2 = (-previous_direction[0], -previous_direction[1])
 
-        while delta < -math.pi:
-            delta += 2 * math.pi
+            dot = direction[0] * dir2[0] + direction[1] * dir2[1]
 
-        steps = max(2, int(abs(delta) / (math.pi / 18)))
+            if dot < 0:
+                p_dot = direction[0] * dir2[1] - direction[1] * dir2[0]
+                theta = abs(math.atan(p_dot / dot))
+                scale = math.sin(theta)
+                start_offset = (
+                    start_offset[0] * scale,
+                    start_offset[1] * scale,
+                )
 
-        for step in range(steps + 1):
-            angle = start_angle + delta * step / steps
+        def add(a, b):
+            return (a[0] + b[0], a[1] + b[1])
 
-            edge.append((
-                x + math.cos(angle) * radius,
-                y + math.sin(angle) * radius,
-            ))
+        def sub(a, b):
+            return (a[0] - b[0], a[1] - b[1])
 
-    # Start point.
-    dx, dy = directions[0]
-    normal_angle = math.atan2(dx, -dy)
+        quads.append([
+            sub(add(start, thickness), start_offset),
+            add(add(end, thickness), end_offset),
+            add(sub(end, thickness), end_offset),
+            sub(sub(start, thickness), start_offset),
+        ])
 
-    left_edge.append((
-        clean_path[0][0] + math.cos(normal_angle) * radius,
-        clean_path[0][1] + math.sin(normal_angle) * radius,
-    ))
+    segment = segments[0]
+    location = "outside"
+    next_location = "end"
 
-    right_edge.append((
-        clean_path[0][0] - math.cos(normal_angle) * radius,
-        clean_path[0][1] - math.sin(normal_angle) * radius,
-    ))
+    last_direction = (
+        segment[1][0] - segment[0][0],
+        segment[1][1] - segment[0][1],
+    )
 
-    # Rounded joins at every internal path point.
-    for i in range(1, len(clean_path) - 1):
-        x, y = clean_path[i]
-
-        prev_dx, prev_dy = directions[i - 1]
-        next_dx, next_dy = directions[i]
-
-        prev_angle = math.atan2(prev_dx, -prev_dy)
-        next_angle = math.atan2(next_dx, -next_dy)
-
-        add_arc(left_edge, x, y, prev_angle, next_angle)
-
-        add_arc(
-            right_edge,
-            x,
-            y,
-            prev_angle + math.pi,
-            next_angle + math.pi,
+    for i in range(1, len(segments)):
+        direction = (
+            segment[1][0] - segment[0][0],
+            segment[1][1] - segment[0][1],
         )
 
-    # End point.
-    dx, dy = directions[-1]
-    normal_angle = math.atan2(dx, -dy)
+        length_squared = direction[0] ** 2 + direction[1] ** 2
+        next_vertex = segments[i][1]
 
-    x, y = clean_path[-1]
+        if length_squared < precision:
+            segment = (segment[0], next_vertex)
+            continue
 
-    left_edge.append((
-        x + math.cos(normal_angle) * radius,
-        y + math.sin(normal_angle) * radius,
-    ))
+        direction_to_next = (
+            next_vertex[0] - segment[0][0],
+            next_vertex[1] - segment[0][1],
+        )
 
-    right_edge.append((
-        x - math.cos(normal_angle) * radius,
-        y - math.sin(normal_angle) * radius,
-    ))
+        p_dot = (
+            direction[0] * direction_to_next[1]
+            - direction[1] * direction_to_next[0]
+        )
 
-    return left_edge, right_edge
+        if p_dot * p_dot / length_squared < precision * precision:
+            next_location = "inside"
+
+            dot = (
+                direction[0] * direction_to_next[0]
+                + direction[1] * direction_to_next[1]
+            )
+
+            if dot < 0:
+                segment = (next_vertex, segment[1])
+                location = "outside"
+
+            elif dot > length_squared:
+                segment = (segment[0], next_vertex)
+                next_location = "end"
+
+        else:
+            draw_segment(
+                segment,
+                last_direction,
+                location,
+                next_location == "inside",
+            )
+
+            last_direction = direction
+            segment = segments[i]
+            location = next_location
+            next_location = "end"
+
+    draw_segment(segment, last_direction, location, True)
+
+    return quads
+
+
 
 def draw_map_objects(screen, objects, current_time, preempt, cs):
     for obj in objects:
@@ -435,10 +579,7 @@ def draw_map_objects(screen, objects, current_time, preempt, cs):
 
         approach_start = start_time - obj["time_preempt"]
 
-        if current_time < approach_start:
-            continue
-
-        if current_time > end_time:
+        if current_time < approach_start or current_time > end_time:
             continue
 
         progress = (current_time - approach_start) / obj["time_preempt"]
@@ -448,25 +589,16 @@ def draw_map_objects(screen, objects, current_time, preempt, cs):
         y = FIELD_Y + int(obj["y"] * FIELD_SCALE)
 
         radius = max(1, int(obj["radius"] * FIELD_SCALE))
-
         approach_radius = int(radius * (3 - 2 * progress))
 
         if obj["type"] == "circle":
             pygame.draw.circle(
-                screen,
-                (220, 100, 180),
-                (x, y),
-                radius,
-                3,
+                screen, (220, 100, 180), (x, y), radius, 3
             )
 
             if approach_radius > radius:
                 pygame.draw.circle(
-                    screen,
-                    (220, 100, 180),
-                    (x, y),
-                    approach_radius,
-                    2,
+                    screen, (220, 100, 180), (x, y), approach_radius, 2
                 )
 
         elif obj["type"] == "slider":
@@ -479,85 +611,51 @@ def draw_map_objects(screen, objects, current_time, preempt, cs):
                 )
                 for px, py in path
             ]
-            # Draw the two blue outer edges of the slider trail.
+
             if len(screen_points) >= 2:
-                left_edge, right_edge = get_slider_outline(
-                    screen_points,
+                rendered = render_slider_body(
+                    tuple(screen_points),
                     radius,
                 )
 
-                if len(left_edge) >= 2:
-                    pygame.draw.lines(
-                        screen,
-                        BLUE,
-                        False,
-                        left_edge,
-                        2,
-                    )
+                if rendered is not None:
+                    body_surface, (body_x, body_y) = rendered
+                    screen.blit(body_surface, (body_x, body_y))
 
-                    pygame.draw.lines(
-                        screen,
-                        BLUE,
-                        False,
-                        right_edge,
-                        2,
-                    )
             # Slider head outline.
-            pygame.draw.circle(
-                screen,
-                (80, 180, 255),
-                (x, y),
-                radius,
-                2,
-            )
+            pygame.draw.circle(screen, (80, 180, 255), (x, y), radius, 2)
 
             if approach_radius > radius:
                 pygame.draw.circle(
-                    screen,
-                    (80, 180, 255),
-                    (x, y),
-                    approach_radius,
-                    2,
+                    screen, (80, 180, 255), (x, y), approach_radius, 2
                 )
 
-            # Grey slider endpoint.
+            # Slider endpoint.
             end_x = FIELD_X + int(obj["end_x"] * FIELD_SCALE)
             end_y = FIELD_Y + int(obj["end_y"] * FIELD_SCALE)
 
             pygame.draw.circle(
-                screen,
-                GREY,
-                (end_x, end_y),
-                radius,
-                2,
+                screen, GREY, (end_x, end_y), radius, 2
             )
 
-            # Slider ball follows the path during playback.
+            # Slider ball.
             if start_time <= current_time <= end_time:
-                ball_x, ball_y = get_slider_position(
-                    obj,
-                    current_time,
-                )
+                ball_x, ball_y = get_slider_position(obj, current_time)
 
                 ball_screen_x = FIELD_X + int(ball_x * FIELD_SCALE)
                 ball_screen_y = FIELD_Y + int(ball_y * FIELD_SCALE)
 
                 pygame.draw.circle(
-                    screen,
-                    WHITE,
-                    (ball_screen_x, ball_screen_y),
-                    max(2, radius // 2),
+                    screen, WHITE, (ball_screen_x, ball_screen_y),
+                    max(2, radius // 2)
                 )
 
                 pygame.draw.circle(
-                    screen,
-                    (80, 180, 255),
-                    (ball_screen_x, ball_screen_y),
-                    radius,
-                    3,
+                    screen, (80, 180, 255),
+                    (ball_screen_x, ball_screen_y), radius, 3
                 )
 
-            # Mark slider repeat points.
+            # Repeat markers.
             for event in obj["events"]:
                 event_type, event_time = event[0], event[1]
 
@@ -566,21 +664,13 @@ def draw_map_objects(screen, objects, current_time, preempt, cs):
                     repeat_y = FIELD_Y + int(event[6] * FIELD_SCALE)
 
                     pygame.draw.circle(
-                        screen,
-                        WHITE,
-                        (repeat_x, repeat_y),
-                        max(2, radius // 3),
-                        2,
+                        screen, WHITE, (repeat_x, repeat_y),
+                        max(2, radius // 3), 2
                     )
-
 
         elif obj["type"] == "spinner":
             pygame.draw.circle(
-                screen,
-                (240, 190, 70),
-                (x, y),
-                radius,
-                3,
+                screen, (240, 190, 70), (x, y), radius, 3
             )
 
 
