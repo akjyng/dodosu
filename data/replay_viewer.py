@@ -249,6 +249,42 @@ def draw_health_bar(screen, font, small_font, health, x, y, width=130):
         color,
     )
 
+def draw_hit_judgements(screen, font, timeline, current_time):
+    visible_judgements = {
+        "Ok": "100",
+        "Meh": "50",
+        "Miss": "Miss",
+    }
+
+    lifetime = 700  # milliseconds
+
+    for event in timeline:
+        event_time = event[0]
+        object_type = event[2]
+        judgement = event[3]
+
+        if judgement not in visible_judgements:
+            continue
+
+        if object_type not in ("circle", "slider"):
+            continue
+
+        age = current_time - event_time
+
+        if not 0 <= age <= lifetime:
+            continue
+
+        x = FIELD_X + int(event[9] * FIELD_SCALE)
+        y = FIELD_Y + int(event[10] * FIELD_SCALE)
+
+        text = visible_judgements[judgement]
+        color = RED if judgement == "Miss" else WHITE
+
+        surface = font.render(text, True, color)
+        surface.set_alpha(int(255 * (1 - age / lifetime)))
+
+        rect = surface.get_rect(center=(x, y - 35))
+        screen.blit(surface, rect)
 # --------------------------------------------------
 # Replay selection screen
 # --------------------------------------------------
@@ -790,6 +826,13 @@ def play_replay(
             map_info["preempt"],
             map_info["cs"],
         )
+        draw_hit_judgements(
+            screen,
+            font,
+            health_data["timeline"],
+            target_time,
+        )
+
         debug_frames += 1
 
         if debug_frames >= 120:
