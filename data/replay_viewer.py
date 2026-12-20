@@ -661,7 +661,10 @@ def draw_map_objects(screen, objects, current_time, preempt, cs):
 
 
 
-def play_replay(screen, clock, font, small_font, replay, frames, map_objects, map_info):
+def play_replay(
+    screen, clock, font, small_font,
+    replay, frames, map_objects, map_info, playback_rate
+):
     frame_index = 0
     playhead = 0.0
     paused = False
@@ -696,7 +699,7 @@ def play_replay(screen, clock, font, small_font, replay, frames, map_objects, ma
                     frame_index = 0
 
         if not paused:
-            playhead += dt
+            playhead += dt * playback_rate
             playhead = min(playhead, duration)
 
         target_time = first_time + playhead
@@ -959,7 +962,7 @@ def main():
             beatmap_path = DATA_DIR / "maps" / replay["map_file"]
 
             stage_start = time.perf_counter()
-            map_objects = load_beatmap(
+            map_objects, playback_rate = load_beatmap(
                 beatmap_path,
                 replay["mods"],
                 classic=True,
@@ -1007,6 +1010,7 @@ def main():
                 frames,
                 map_objects,
                 map_info,
+                playback_rate,
             )
 
         except Exception as error:

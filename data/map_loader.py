@@ -81,4 +81,4 @@ def load_beatmap(path, mod_bits=0, classic=True):
 
         objects.append(obj)
 
-    return objects
+    return objects, map_data["rate"]

@@ -271,7 +271,7 @@ fn get_processed_beatmap<'py>(
     );
 
     let result = PyDict::new(py);
-
+    result.set_item("rate", mods.rate)?;
     result.set_item("ar", processed.difficulty.ar)?;
     result.set_item("cs", processed.difficulty.cs)?;
     result.set_item("od", processed.difficulty.od)?;
