@@ -1,4 +1,5 @@
 import time
+from bisect import bisect_right
 from pathlib import Path
 import math
 import pygame
@@ -285,6 +286,31 @@ def draw_hit_judgements(screen, font, timeline, current_time):
 
         rect = surface.get_rect(center=(x, y - 35))
         screen.blit(surface, rect)
+
+def get_current_score_combo(timeline, current_time):
+    if not timeline:
+        return 0, 0
+
+    event_times = [event[0] for event in timeline]
+    index = bisect_right(event_times, current_time) - 1
+
+    if index < 0:
+        return 0, 0
+
+    event = timeline[index]
+
+    score = event[5]
+    combo = event[4]
+
+    return score, combo
+
+
+def draw_score_combo(screen, font, small_font, score, combo, x, y):
+    draw_text(screen, small_font, "SCORE", x, y, GREY)
+    draw_text(screen, font, f"{score:,}", x, y + 22, WHITE)
+
+    draw_text(screen, small_font, "COMBO", x, y + 65, GREY)
+    draw_text(screen, font, f"{combo}x", x, y + 87, WHITE)
 # --------------------------------------------------
 # Replay selection screen
 # --------------------------------------------------
@@ -779,6 +805,10 @@ def play_replay(
             playhead = min(playhead, duration)
 
         target_time = first_time + playhead
+        score, combo = get_current_score_combo(
+            health_data["timeline"],
+            target_time,
+        )
         health = dodosu_rs.get_health_at(
             health_data["health_events"],
             health_data["health_drain_rate"],
@@ -868,6 +898,15 @@ def play_replay(
             health,
             FIELD_X + FIELD_WIDTH + 35,
             FIELD_Y + 280,
+        )
+        draw_score_combo(
+            screen,
+            font,
+            small_font,
+            score,
+            combo,
+            FIELD_X + FIELD_WIDTH + 35,
+            FIELD_Y + 425,
         )
         # Convert osu! coordinates to screen coordinates.
         cursor_x = FIELD_X + int(x * FIELD_SCALE)
