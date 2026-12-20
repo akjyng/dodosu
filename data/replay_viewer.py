@@ -208,7 +208,46 @@ def draw_playfield(screen):
         ),
         2,
     )
+def draw_health_bar(screen, font, small_font, health, x, y, width=130):
+    health = max(0.0, min(1.0, health))
 
+    if health > 0.5:
+        color = GREEN
+    elif health > 0.2:
+        color = (240, 190, 70)
+    else:
+        color = RED
+
+    draw_text(
+        screen,
+        font,
+        "HEALTH",
+        x,
+        y - 30,
+    )
+
+    pygame.draw.rect(
+        screen,
+        (55, 55, 65),
+        (x, y, width, 14),
+        border_radius=4,
+    )
+
+    pygame.draw.rect(
+        screen,
+        color,
+        (x, y, int(width * health), 14),
+        border_radius=4,
+    )
+
+    draw_text(
+        screen,
+        small_font,
+        f"{health * 100:.1f}%",
+        x,
+        y + 20,
+        color,
+    )
 
 # --------------------------------------------------
 # Replay selection screen
@@ -663,7 +702,8 @@ def draw_map_objects(screen, objects, current_time, preempt, cs):
 
 def play_replay(
     screen, clock, font, small_font,
-    replay, frames, map_objects, map_info, playback_rate
+    replay, frames, map_objects, map_info,
+    playback_rate, health_data
 ):
     frame_index = 0
     playhead = 0.0
@@ -703,7 +743,13 @@ def play_replay(
             playhead = min(playhead, duration)
 
         target_time = first_time + playhead
-
+        health = dodosu_rs.get_health_at(
+            health_data["health_events"],
+            health_data["health_drain_rate"],
+            health_data["health_drain_start"],
+            health_data["health_no_drain"],
+            target_time,
+        )
         while (
             frame_index + 1 < len(frames)
             and frames[frame_index + 1][0] <= target_time
@@ -771,6 +817,14 @@ def play_replay(
             FIELD_X + FIELD_WIDTH + 35,
             FIELD_Y + 190,
             BLUE,
+        )
+        draw_health_bar(
+            screen,
+            font,
+            small_font,
+            health,
+            FIELD_X + FIELD_WIDTH + 35,
+            FIELD_Y + 280,
         )
         # Convert osu! coordinates to screen coordinates.
         cursor_x = FIELD_X + int(x * FIELD_SCALE)
@@ -952,7 +1006,8 @@ def main():
             break
 
         print(f"Loading replay: {replay['replay_id']}")
-
+        print("Replay fields:", replay.keys())
+        print("Replay data:", replay)
         try:
             load_start = time.perf_counter()
 
@@ -962,7 +1017,7 @@ def main():
             beatmap_path = DATA_DIR / "maps" / replay["map_file"]
 
             stage_start = time.perf_counter()
-            map_objects, playback_rate = load_beatmap(
+            map_objects, playback_rate, hidden = load_beatmap(
                 beatmap_path,
                 replay["mods"],
                 classic=True,
@@ -995,7 +1050,10 @@ def main():
             for key in SLIDER_DEBUG:
                 SLIDER_DEBUG[key] = 0
             map_info = load_beatmap_info(beatmap_path)
-
+            health_data = dodosu_rs.judge_replay(
+                str(beatmap_path),
+                str(DATA_DIR / "raw" / replay["replay_file"]),
+            )
             print(f"Loaded {len(map_objects)} beatmap objects.")
             print(f"Approach Rate: {map_info['ar']}")
             print(f"Preempt: {map_info['preempt']} ms")
@@ -1011,6 +1069,7 @@ def main():
                 map_objects,
                 map_info,
                 playback_rate,
+                health_data,
             )
 
         except Exception as error:

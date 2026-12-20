@@ -173,8 +173,34 @@ fn judge_replay<'py>(
 
     result.set_item("health_failed", engine.health.failed)?;
     result.set_item("health_drain_rate", engine.health.drain_rate)?;
-
+    result.set_item("health_drain_start", engine.health.drain_start)?;
+    result.set_item("health_drain_end", engine.health.drain_end)?;
+    result.set_item("health_no_drain", engine.health.no_drain.clone())?;
+    result.set_item("health_events", engine.health.events.clone())?;
     Ok(result)
+}
+
+#[pyfunction]
+fn get_health_at(
+    mut events: Vec<(f64, f64)>,
+                 drain_rate: f64,
+                 drain_start: f64,
+                 no_drain: Vec<(f64, f64)>,
+                 time: f64,
+) -> f64 {
+    // health_at uses binary search, so events must be sorted by time.
+    events.sort_by(|a, b| a.0.total_cmp(&b.0));
+
+    let health = osu_replay_judge::health::HealthInfo {
+        events,
+        drain_rate,
+        drain_start,
+        drain_end: 0.0,
+        no_drain,
+        failed: false,
+    };
+
+    osu_replay_judge::health::health_at(&health, time)
 }
 
 #[pyfunction]
@@ -272,6 +298,7 @@ fn get_processed_beatmap<'py>(
 
     let result = PyDict::new(py);
     result.set_item("rate", mods.rate)?;
+    result.set_item("hidden", mods.hidden)?;
     result.set_item("ar", processed.difficulty.ar)?;
     result.set_item("cs", processed.difficulty.cs)?;
     result.set_item("od", processed.difficulty.od)?;
@@ -562,5 +589,6 @@ fn dodosu_rs(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(get_beatmap_objects, m)?)?;
     m.add_function(wrap_pyfunction!(get_processed_beatmap, m)?)?;
     m.add_function(wrap_pyfunction!(render_slider_body, m)?)?;
+    m.add_function(wrap_pyfunction!(get_health_at, m)?)?;
     Ok(())
 }
