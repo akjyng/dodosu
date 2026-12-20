@@ -18,6 +18,7 @@ OUTPUT_DIR = DATA_DIR / "parquet"
 MAPS_OUTPUT = OUTPUT_DIR / "maps.parquet"
 REPLAYS_OUTPUT = OUTPUT_DIR / "replays.parquet"
 FRAMES_OUTPUT = OUTPUT_DIR / "frames.parquet"
+STRAINS_OUTPUT = OUTPUT_DIR / "strains.parquet"
 
 BATCH_SIZE = 250_000
 
@@ -150,6 +151,36 @@ def parse_beatmap(path: Path) -> dict:
         "total_objects": sum(object_counts.values()),
     }
 
+def extract_map_strains(path: Path, map_id: str) -> list[dict]:
+    """Extract rosu-pp strain values for every section of a beatmap."""
+
+    try:
+        strains = dodosu_rs.get_strains(str(path), 0)
+    except (ValueError, OSError, RuntimeError) as error:
+        print(f"\n[STRAIN ERROR] {path.name}: {error}")
+        return []
+
+    section_length = strains["section_length"]
+
+    return [
+        {
+            "map_id": map_id,
+            "section_index": i,
+            "section_time": i * section_length,
+            "aim": aim,
+            "aim_no_sliders": aim_no_sliders,
+            "speed": speed,
+            "flashlight": flashlight,
+        }
+        for i, (aim, aim_no_sliders, speed, flashlight) in enumerate(
+            zip(
+                strains["aim"],
+                strains["aim_no_sliders"],
+                strains["speed"],
+                strains["flashlight"],
+            )
+        )
+    ]
 
 def build_beatmap_index() -> dict[str, dict]:
     """Index beatmaps by MD5, using that hash as the map ID."""
@@ -201,6 +232,17 @@ def main():
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
     beatmaps = build_beatmap_index()
+    strain_rows = []
+
+    print("Extracting beatmap strains...")
+
+    for map_info in beatmaps.values():
+        map_path = BEATMAP_DIR / map_info["map_file"]
+
+        rows = extract_map_strains(map_path, map_info["map_id"])
+        strain_rows.extend(rows)
+
+    print(f"Extracted {len(strain_rows):,} strain sections")
     replay_paths = sorted(REPLAY_DIR.glob("*.osr"))
 
     replay_rows = []
@@ -321,9 +363,11 @@ def main():
         # Save all three datasets only after extraction succeeds.
         map_table = pa.Table.from_pylist(list(beatmaps.values()))
         replay_table = pa.Table.from_pylist(replay_rows)
+        strain_table = pa.Table.from_pylist(strain_rows)
 
         write_parquet_atomic(map_table, MAPS_OUTPUT)
         write_parquet_atomic(replay_table, REPLAYS_OUTPUT)
+        write_parquet_atomic(strain_table, STRAINS_OUTPUT)
 
         if frame_temp.exists():
             frame_temp.replace(FRAMES_OUTPUT)
@@ -360,6 +404,7 @@ def main():
     print(f"  {MAPS_OUTPUT}")
     print(f"  {REPLAYS_OUTPUT}")
     print(f"  {FRAMES_OUTPUT}")
+    print(f"  {STRAINS_OUTPUT}")
 
 
 if __name__ == "__main__":

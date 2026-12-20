@@ -60,8 +60,9 @@ PARQUET_DIR = DATA_DIR / "parquet"
 REPLAYS_FILE = PARQUET_DIR / "replays.parquet"
 MAPS_FILE = PARQUET_DIR / "maps.parquet"
 FRAMES_FILE = PARQUET_DIR / "frames.parquet"
+STRAINS_FILE = PARQUET_DIR / "strains.parquet"
 
-WINDOW_WIDTH = 1000
+WINDOW_WIDTH = 1450
 WINDOW_HEIGHT = 760
 
 FIELD_X = 40
@@ -135,7 +136,20 @@ def load_frames(replay_id):
         in frames.iter_rows()
     ]
 
+def load_strains(map_id):
+    strains = (
+        pl.read_parquet(STRAINS_FILE)
+        .filter(pl.col("map_id") == map_id)
+        .sort("section_index")
+    )
 
+    return {
+        "times": strains["section_time"].to_list(),
+        "aim": strains["aim"].to_list(),
+        "aim_no_sliders": strains["aim_no_sliders"].to_list(),
+        "speed": strains["speed"].to_list(),
+        "flashlight": strains["flashlight"].to_list(),
+    }
 # --------------------------------------------------
 # Drawing helpers
 # --------------------------------------------------
@@ -314,6 +328,72 @@ def draw_score_combo(screen, font, small_font, score, combo, accuracy, x, y):
 
     draw_text(screen, small_font, "COMBO", x, y + 130, GREY)
     draw_text(screen, font, f"{combo}x", x, y + 152, WHITE)
+
+def draw_strain_graphs(screen, font, small_font, strains, current_time):
+    graph_x = 860
+    graph_y = 400
+
+    graph_width = 540
+    graph_height = 52
+    graph_gap = 26
+
+    graphs = [
+        ("AIM", "aim", BLUE),
+        ("AIM NO SLIDERS", "aim_no_sliders", GREEN),
+        ("SPEED", "speed", (240, 190, 70)),
+        ("FLASHLIGHT", "flashlight", (190, 130, 255)),
+    ]
+
+    times = strains["times"]
+
+    if not times:
+        return
+
+    total_time = max(times[-1], 1)
+
+    current_x = graph_x + int(
+        max(0, min(total_time, current_time)) / total_time * graph_width
+    )
+
+    for index, (label, key, color) in enumerate(graphs):
+        y = graph_y + index * (graph_height + graph_gap)
+        values = strains[key]
+
+        if not values:
+            continue
+
+        draw_text(screen, small_font, label, graph_x, y - 20, color)
+
+        rect = pygame.Rect(
+            graph_x,
+            y,
+            graph_width,
+            graph_height,
+        )
+
+        pygame.draw.rect(screen, (35, 35, 45), rect)
+        pygame.draw.rect(screen, (65, 65, 75), rect, 1)
+
+        max_value = max(values) or 1.0
+
+        points = []
+
+        for section_time, value in zip(times, values):
+            px = graph_x + int(section_time / total_time * graph_width)
+            py = y + graph_height - int(value / max_value * graph_height)
+
+            points.append((px, py))
+
+        if len(points) > 1:
+            pygame.draw.lines(screen, color, False, points, 2)
+
+        pygame.draw.line(
+            screen,
+            WHITE,
+            (current_x, y),
+            (current_x, y + graph_height),
+            2,
+        )
 # --------------------------------------------------
 # Replay selection screen
 # --------------------------------------------------
@@ -782,7 +862,7 @@ def play_replay(
     title = replay.get("title") or "Unknown map"
     difficulty = replay.get("difficulty_name") or ""
     mods_text = format_mods(replay["mods"])
-
+    strains = load_strains(replay["map_id"])
     running = True
     debug_frames = 0
     while running:
@@ -890,8 +970,8 @@ def play_replay(
             screen,
             small_font,
             f"Mods: {mods_text}",
-            FIELD_X + FIELD_WIDTH + 35,
-            FIELD_Y + 190,
+            860,
+            FIELD_Y + 165,
             BLUE,
         )
         draw_health_bar(
@@ -899,8 +979,9 @@ def play_replay(
             font,
             small_font,
             health,
-            FIELD_X + FIELD_WIDTH + 35,
-            FIELD_Y + 280,
+            860,
+            FIELD_Y + 220,
+            width=130,
         )
         draw_score_combo(
             screen,
@@ -909,8 +990,15 @@ def play_replay(
             score,
             combo,
             accuracy,
-            FIELD_X + FIELD_WIDTH + 35,
-            FIELD_Y + 425,
+            1060,
+            FIELD_Y + 140,
+        )
+        draw_strain_graphs(
+            screen,
+            font,
+            small_font,
+            strains,
+            target_time,
         )
         # Convert osu! coordinates to screen coordinates.
         cursor_x = FIELD_X + int(x * FIELD_SCALE)
@@ -937,7 +1025,7 @@ def play_replay(
         # Input indicators
         # ------------------------------------------
 
-        info_x = FIELD_X + FIELD_WIDTH + 35
+        info_x = 860
 
         draw_text(screen, font, "INPUT", info_x, FIELD_Y)
 
@@ -1140,6 +1228,10 @@ def main():
                 str(beatmap_path),
                 str(DATA_DIR / "raw" / replay["replay_file"]),
             )
+            print("\n--- PP TIMELINE INSPECTION ---")
+
+            for event in health_data["timeline"][:20]:
+                print("Length:", len(event), "| Event:", event)
             print(f"Loaded {len(map_objects)} beatmap objects.")
             print(f"Approach Rate: {map_info['ar']}")
             print(f"Preempt: {map_info['preempt']} ms")

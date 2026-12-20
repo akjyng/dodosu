@@ -1,4 +1,4 @@
-
+use rosu_pp::{Beatmap, Difficulty};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyDict};
@@ -582,6 +582,37 @@ fn render_slider_body<'py>(
     Some((min_x, min_y, width, height, PyBytes::new(py, &rgba)))
 }
 
+#[pyfunction]
+fn get_strains<'py>(
+    py: Python<'py>,
+    beatmap_path: &str,
+    mod_bits: u32,
+) -> PyResult<Bound<'py, PyDict>> {
+    let map = Beatmap::from_path(beatmap_path)
+    .map_err(|e| PyValueError::new_err(format!("Failed to load beatmap: {e}")))?;
+
+    let difficulty = Difficulty::new().mods(mod_bits);
+    let strains_result = difficulty.strains(&map);
+
+    let section_length = strains_result.section_len();
+
+    let rosu_pp::any::Strains::Osu(strains) = strains_result else {
+        return Err(PyValueError::new_err(
+            "Strain extraction currently supports osu!standard only",
+        ));
+    };
+
+    let result = PyDict::new(py);
+
+    result.set_item("section_length", section_length)?;
+    result.set_item("aim", strains.aim)?;
+    result.set_item("aim_no_sliders", strains.aim_no_sliders)?;
+    result.set_item("speed", strains.speed)?;
+    result.set_item("flashlight", strains.flashlight)?;
+
+    Ok(result)
+}
+
 #[pymodule]
 fn dodosu_rs(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(get_replay_data, m)?)?;
@@ -590,5 +621,6 @@ fn dodosu_rs(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(get_processed_beatmap, m)?)?;
     m.add_function(wrap_pyfunction!(render_slider_body, m)?)?;
     m.add_function(wrap_pyfunction!(get_health_at, m)?)?;
+    m.add_function(wrap_pyfunction!(get_strains, m)?)?;
     Ok(())
 }

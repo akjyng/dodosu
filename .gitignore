@@ -62,3 +62,4 @@ tempCodeRunnerFile.py
 .DS_Store
 Thumbs.db
 *:Zone.Identifier
+*.so
