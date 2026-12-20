@@ -1,122 +1,52 @@
-
+import time
 from pathlib import Path
 import math
 import pygame
 import polars as pl
 from map_loader import load_beatmap, load_beatmap_info
-from functools import lru_cache
-import numpy as np
-@lru_cache(maxsize=512)
+import dodosu_rs
 def render_slider_body(points, radius):
-    if len(points) < 2:
-        return None
+    start = time.perf_counter()
 
-    points = np.asarray(points, dtype=np.float32)
-
-    margin = int(np.ceil(radius)) + 2
-
-    min_x = int(np.floor(points[:, 0].min())) - margin
-    min_y = int(np.floor(points[:, 1].min())) - margin
-    max_x = int(np.ceil(points[:, 0].max())) + margin
-    max_y = int(np.ceil(points[:, 1].max())) + margin
-
-    width = max_x - min_x + 1
-    height = max_y - min_y + 1
-
-    if width <= 0 or height <= 0:
-        return None
-
-    pixel_x, pixel_y = np.meshgrid(
-        np.arange(width, dtype=np.float32) + min_x + 0.5,
-        np.arange(height, dtype=np.float32) + min_y + 0.5,
-        indexing="xy",
+    result = dodosu_rs.render_slider_body(
+        points,
+        radius,
+        BLUE,
     )
 
-    coverage = np.zeros((height, width), dtype=np.float32)
-
-    # osu! PathPrepass: maximum blending of segment coverage.
-    for i in range(len(points) - 1):
-        start = points[i]
-        end = points[i + 1]
-
-        dx = end[0] - start[0]
-        dy = end[1] - start[1]
-
-        length_squared = dx * dx + dy * dy
-
-        if length_squared < 0.000001:
-            distance = np.sqrt(
-                (pixel_x - start[0]) ** 2
-                + (pixel_y - start[1]) ** 2
-            )
-        else:
-            t = (
-                (pixel_x - start[0]) * dx
-                + (pixel_y - start[1]) * dy
-            ) / length_squared
-
-            t = np.clip(t, 0.0, 1.0)
-
-            closest_x = start[0] + t * dx
-            closest_y = start[1] + t * dy
-
-            distance = np.sqrt(
-                (pixel_x - closest_x) ** 2
-                + (pixel_y - closest_y) ** 2
-            )
-
-        segment_coverage = np.clip(
-            1.0 - distance / radius,
-            0.0,
-            1.0,
+    rust_time = (time.perf_counter() - start) * 1000
+    if rust_time > 2:
+        print(
+            f"SLOW SLIDER: {rust_time:.2f} ms | "
+            f"points: {len(points)} | "
+            f"radius: {radius}"
         )
+    if result is None:
+        return None
 
-        coverage = np.maximum(coverage, segment_coverage)
+    min_x, min_y, width, height, rgba = result
 
-    # Default osu! slider body gradient.
-    border_portion = 0.128
-    gradient_portion = 1.0 - border_portion
-    aa_portion = 0.02
+    start = time.perf_counter()
 
-    accent = np.array(BLUE, dtype=np.float32)
-    border = np.array((25, 35, 55), dtype=np.float32)
+    surface = pygame.image.frombuffer(
+        rgba,
+        (width, height),
+        "RGBA",
+    ).convert_alpha()
 
-    is_border = coverage <= border_portion
+    surface_time = (time.perf_counter() - start) * 1000
 
-    progress = np.clip(
-        (coverage - border_portion) / gradient_portion,
-        0.0,
-        1.0,
+    SLIDER_DEBUG["rust_ms"] += rust_time
+    SLIDER_DEBUG["surface_ms"] += surface_time
+    SLIDER_DEBUG["render_calls"] += 1
+    SLIDER_DEBUG["max_pixels"] = max(
+        SLIDER_DEBUG["max_pixels"],
+        width * height,
     )
-
-    accent_alpha = 0.8 - 0.5 * progress
-
-    alpha = np.where(
-        is_border,
-        1.0,
-        accent_alpha,
+    SLIDER_DEBUG["max_points"] = max(
+        SLIDER_DEBUG["max_points"],
+        len(points),
     )
-
-    # SmoothPath texture's outer-edge antialiasing.
-    alpha *= np.clip(coverage / aa_portion, 0.0, 1.0)
-
-    rgb = np.empty((height, width, 3), dtype=np.uint8)
-
-    rgb[:] = accent.astype(np.uint8)
-    rgb[is_border] = border.astype(np.uint8)
-
-    alpha = np.clip(alpha * 255.0, 0, 255).astype(np.uint8)
-
-    surface = pygame.Surface((width, height), pygame.SRCALPHA)
-
-    rgb_view = pygame.surfarray.pixels3d(surface)
-    alpha_view = pygame.surfarray.pixels_alpha(surface)
-
-    rgb_view[:, :, :] = np.transpose(rgb, (1, 0, 2))
-    alpha_view[:, :] = alpha.T
-
-    del rgb_view
-    del alpha_view
 
     return surface, (min_x, min_y)
 # --------------------------------------------------
@@ -149,8 +79,16 @@ GREY = (150, 150, 160)
 BLUE = (80, 170, 255)
 GREEN = (80, 220, 130)
 RED = (240, 90, 90)
-
-
+SLIDER_DEBUG = {
+    "rust_ms": 0.0,
+    "surface_ms": 0.0,
+    "render_calls": 0,
+    "draw_ms": 0.0,
+    "blit_ms": 0.0,
+    "blit_calls": 0,
+    "max_pixels": 0,
+    "max_points": 0,
+}
 # --------------------------------------------------
 # Load replay list
 # --------------------------------------------------
@@ -283,7 +221,16 @@ def select_replay(screen, clock, font, small_font, replays):
 
     while True:
         screen.fill(BACKGROUND)
+        fps = clock.get_fps()
 
+        draw_text(
+            screen,
+            small_font,
+            f"FPS: {fps:.0f}",
+            WINDOW_WIDTH - 110,
+            25,
+            GREEN if fps >= 100 else RED,
+        )
         draw_text(
             screen,
             font,
@@ -303,6 +250,14 @@ def select_replay(screen, clock, font, small_font, replays):
 
         if not replays:
             draw_text(screen, font, "No replays found.", 30, 120)
+            draw_text(
+                screen,
+                small_font,
+                f"FPS: {clock.get_fps():.0f}",
+                WINDOW_WIDTH - 110,
+                25,
+                GREEN if clock.get_fps() >= 100 else RED,
+            )
             pygame.display.flip()
             return None
 
@@ -345,6 +300,16 @@ def select_replay(screen, clock, font, small_font, replays):
             720,
             GREY,
         )
+        fps = clock.get_fps()
+
+        draw_text(
+            screen,
+            small_font,
+            f"FPS: {fps:.0f}",
+            WINDOW_WIDTH - 110,
+            25,
+            GREEN if fps >= 100 else RED,
+        )
 
         pygame.display.flip()
 
@@ -373,14 +338,8 @@ def select_replay(screen, clock, font, small_font, replays):
 # --------------------------------------------------
 
 def get_slider_position(slider, current_time):
-    """
-    Calculate the slider ball position using the processed path.
-
-    Uses cumulative path distance so progress follows the curve
-    rather than simply interpolating between point indices.
-    """
-
     path = slider["path"]
+    distances = slider["path_distances"]
 
     if len(path) < 2:
         return slider["x"], slider["y"]
@@ -401,19 +360,8 @@ def get_slider_position(slider, current_time):
     span_progress = (elapsed - span_index * span_duration) / span_duration
     span_progress = max(0.0, min(1.0, span_progress))
 
-    # Reverse direction on alternating spans.
     if span_index % 2 == 1:
         span_progress = 1.0 - span_progress
-
-    # Calculate cumulative distances along the path.
-    distances = [0.0]
-
-    for i in range(1, len(path)):
-        px1, py1 = path[i - 1]
-        px2, py2 = path[i]
-
-        segment_length = ((px2 - px1) ** 2 + (py2 - py1) ** 2) ** 0.5
-        distances.append(distances[-1] + segment_length)
 
     total_length = distances[-1]
 
@@ -441,9 +389,46 @@ def get_slider_position(slider, current_time):
 
     return path[-1]
 
+def prepare_slider_paths(objects):
+    for obj in objects:
+        if obj["type"] != "slider":
+            continue
 
+        path = obj["path"]
+        distances = [0.0]
 
+        for i in range(1, len(path)):
+            dx = path[i][0] - path[i - 1][0]
+            dy = path[i][1] - path[i - 1][1]
 
+            distances.append(
+                distances[-1] + math.sqrt(dx * dx + dy * dy)
+            )
+
+        obj["path_distances"] = distances
+
+def prepare_slider_bodies(objects):
+    for obj in objects:
+        if obj["type"] != "slider":
+            continue
+
+        screen_points = tuple(
+            (
+                FIELD_X + int(px * FIELD_SCALE),
+                FIELD_Y + int(py * FIELD_SCALE),
+            )
+            for px, py in obj["path"]
+        )
+
+        radius = max(1, int(obj["radius"] * FIELD_SCALE))
+
+        obj["rendered_body"] = None
+
+        if len(screen_points) >= 2:
+            obj["rendered_body"] = render_slider_body(
+                screen_points,
+                radius,
+            )
 def get_slider_quads(points, radius):
     precision = 0.01
     segments = [
@@ -573,6 +558,7 @@ def get_slider_quads(points, radius):
 
 
 def draw_map_objects(screen, objects, current_time, preempt, cs):
+    draw_start = time.perf_counter()
     for obj in objects:
         start_time = obj["start_time"]
         end_time = obj["end_time"]
@@ -602,25 +588,22 @@ def draw_map_objects(screen, objects, current_time, preempt, cs):
                 )
 
         elif obj["type"] == "slider":
-            path = obj["path"]
+            rendered = obj.get("rendered_body")
 
-            screen_points = [
-                (
-                    FIELD_X + int(px * FIELD_SCALE),
-                    FIELD_Y + int(py * FIELD_SCALE),
-                )
-                for px, py in path
-            ]
+            if rendered is not None:
+                body_surface, (body_x, body_y) = rendered
 
-            if len(screen_points) >= 2:
-                rendered = render_slider_body(
-                    tuple(screen_points),
-                    radius,
-                )
+                blit_start = time.perf_counter()
+                screen.blit(body_surface, (body_x, body_y))
+                blit_elapsed = (time.perf_counter() - blit_start) * 1000
 
-                if rendered is not None:
-                    body_surface, (body_x, body_y) = rendered
-                    screen.blit(body_surface, (body_x, body_y))
+                SLIDER_DEBUG["blit_ms"] += blit_elapsed
+                SLIDER_DEBUG["blit_calls"] += 1
+
+                SLIDER_DEBUG["max_pixels"] = max(
+                    SLIDER_DEBUG["max_pixels"],
+                    body_surface.get_width() * body_surface.get_height(),
+)
 
             # Slider head outline.
             pygame.draw.circle(screen, (80, 180, 255), (x, y), radius, 2)
@@ -672,7 +655,9 @@ def draw_map_objects(screen, objects, current_time, preempt, cs):
             pygame.draw.circle(
                 screen, (240, 190, 70), (x, y), radius, 3
             )
-
+    SLIDER_DEBUG["draw_ms"] += (
+    time.perf_counter() - draw_start
+    ) * 1000
 
 
 
@@ -691,7 +676,7 @@ def play_replay(screen, clock, font, small_font, replay, frames, map_objects, ma
     mods_text = format_mods(replay["mods"])
 
     running = True
-
+    debug_frames = 0
     while running:
         dt = clock.tick(FPS)
 
@@ -739,7 +724,15 @@ def play_replay(screen, clock, font, small_font, replay, frames, map_objects, ma
             30,
             25,
         )
-
+        fps = clock.get_fps()
+        draw_text(
+            screen,
+            small_font,
+            f"FPS: {fps:.0f}",
+            WINDOW_WIDTH - 110,
+            25,
+            GREEN if fps >= 100 else RED,
+        )
         draw_playfield(screen)
         draw_map_objects(
             screen,
@@ -748,6 +741,26 @@ def play_replay(screen, clock, font, small_font, replay, frames, map_objects, ma
             map_info["preempt"],
             map_info["cs"],
         )
+        debug_frames += 1
+
+        if debug_frames >= 120:
+            calls = SLIDER_DEBUG["render_calls"]
+            blits = SLIDER_DEBUG["blit_calls"]
+
+            print(f"\n--- PERFORMANCE DEBUG ({debug_frames} frames) ---")
+            print(f"Slider renders: {calls}")
+            print(f"Total map drawing: {SLIDER_DEBUG['draw_ms'] / debug_frames:.2f} ms/frame")
+            print(f"Slider blits: {blits}")
+            print(f"Average blit: {SLIDER_DEBUG['blit_ms'] / max(blits, 1):.3f} ms")
+            print(f"Total blit time: {SLIDER_DEBUG['blit_ms'] / debug_frames:.3f} ms/frame")
+            print(f"Largest active slider: {SLIDER_DEBUG['max_pixels']:,} pixels")
+
+            for key in SLIDER_DEBUG:
+                SLIDER_DEBUG[key] = 0
+
+            debug_frames = 0
+
+            debug_frames = 0
         draw_text(
             screen,
             small_font,
@@ -938,10 +951,42 @@ def main():
         print(f"Loading replay: {replay['replay_id']}")
 
         try:
+            load_start = time.perf_counter()
+
             frames = load_frames(replay["replay_id"])
+            frames_time = (time.perf_counter() - load_start) * 1000
+
             beatmap_path = DATA_DIR / "maps" / replay["map_file"]
 
+            stage_start = time.perf_counter()
             map_objects = load_beatmap(beatmap_path)
+            map_time = (time.perf_counter() - stage_start) * 1000
+
+            stage_start = time.perf_counter()
+            prepare_slider_paths(map_objects)
+            paths_time = (time.perf_counter() - stage_start) * 1000
+
+            stage_start = time.perf_counter()
+            prepare_slider_bodies(map_objects)
+            bodies_time = (time.perf_counter() - stage_start) * 1000
+
+            print("\n--- REPLAY LOADING DEBUG ---")
+            print(f"Frame loading:       {frames_time:.2f} ms")
+            print(f"Beatmap loading:     {map_time:.2f} ms")
+            print(f"Slider path setup:   {paths_time:.2f} ms")
+            print(f"Slider body render:  {bodies_time:.2f} ms")
+            print(f"Total:               {frames_time + map_time + paths_time + bodies_time:.2f} ms")
+            print(f"Slider count:        {SLIDER_DEBUG['render_calls']}")
+            print(f"Rust rendering:      {SLIDER_DEBUG['rust_ms']:.2f} ms")
+            print(f"Surface conversion:  {SLIDER_DEBUG['surface_ms']:.2f} ms")
+            print(
+                f"Pre-rendered {SLIDER_DEBUG['render_calls']} slider bodies | "
+                f"Rust: {SLIDER_DEBUG['rust_ms']:.2f} ms | "
+                f"Surface conversion: {SLIDER_DEBUG['surface_ms']:.2f} ms"
+            )
+
+            for key in SLIDER_DEBUG:
+                SLIDER_DEBUG[key] = 0
             map_info = load_beatmap_info(beatmap_path)
 
             print(f"Loaded {len(map_objects)} beatmap objects.")

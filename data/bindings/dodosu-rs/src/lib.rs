@@ -1,7 +1,7 @@
 
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
-use pyo3::types::PyDict;
+use pyo3::types::{PyBytes, PyDict};
 
 use osu_replay_judge::{
     beatmap,
@@ -395,11 +395,172 @@ fn get_processed_beatmap<'py>(
     Ok(result)
 }
 
+
+#[pyfunction]
+fn render_slider_body<'py>(
+    py: Python<'py>,
+    points: Vec<(f32, f32)>,
+                           radius: f32,
+                           accent: (u8, u8, u8),
+) -> Option<(i32, i32, usize, usize, Bound<'py, PyBytes>)> {
+    if points.len() < 2 || radius <= 0.0 {
+        return None;
+    }
+
+    let margin = radius.ceil() as i32 + 2;
+
+    let min_px = points.iter().map(|p| p.0).fold(f32::INFINITY, f32::min);
+    let min_py = points.iter().map(|p| p.1).fold(f32::INFINITY, f32::min);
+    let max_px = points.iter().map(|p| p.0).fold(f32::NEG_INFINITY, f32::max);
+    let max_py = points.iter().map(|p| p.1).fold(f32::NEG_INFINITY, f32::max);
+
+    let min_x = min_px.floor() as i32 - margin;
+    let min_y = min_py.floor() as i32 - margin;
+    let max_x = max_px.ceil() as i32 + margin;
+    let max_y = max_py.ceil() as i32 + margin;
+
+    let width = (max_x - min_x + 1) as usize;
+    let height = (max_y - min_y + 1) as usize;
+
+    if width == 0 || height == 0 {
+        return None;
+    }
+    let estimated_checks =
+    (points.len() - 1) as u64 * width as u64 * height as u64;
+
+    if estimated_checks > 10_000_000 {
+        println!(
+            "EXPENSIVE SLIDER: {} points | {}x{} | {:.1} million checks",
+            points.len(),
+                 width,
+                 height,
+                 estimated_checks as f64 / 1_000_000.0
+        );
+    }
+
+    // Equivalent to NumPy's float32 coverage array.
+    let mut coverage = vec![0.0f32; width * height];
+
+    // osu! PathPrepass: maximum blending of segment coverage.
+    // osu! PathPrepass: maximum blending of segment coverage.
+    // Only scan pixels within each segment's radius-expanded bounding box.
+    for i in 0..points.len() - 1 {
+        let start = points[i];
+        let end = points[i + 1];
+
+        let dx = end.0 - start.0;
+        let dy = end.1 - start.1;
+
+        let length_squared = dx * dx + dy * dy;
+
+        // Conservative bounds: include extra pixels to avoid missing
+        // any pixel centers that could receive coverage.
+        let col_start = ((start.0.min(end.0) - radius
+        - min_x as f32 - 0.5)
+        .floor() as isize - 1)
+        .max(0) as usize;
+
+        let col_end = ((start.0.max(end.0) + radius
+        - min_x as f32 - 0.5)
+        .ceil() as isize + 2)
+        .clamp(0, width as isize) as usize;
+
+        let row_start = ((start.1.min(end.1) - radius
+        - min_y as f32 - 0.5)
+        .floor() as isize - 1)
+        .max(0) as usize;
+
+        let row_end = ((start.1.max(end.1) + radius
+        - min_y as f32 - 0.5)
+        .ceil() as isize + 2)
+        .clamp(0, height as isize) as usize;
+
+        for row in row_start..row_end {
+            let pixel_y = (row as f32 + min_y as f32) + 0.5;
+
+            for col in col_start..col_end {
+                let pixel_x = (col as f32 + min_x as f32) + 0.5;
+
+                let distance = if length_squared < 0.000001 {
+                    let diff_x = pixel_x - start.0;
+                    let diff_y = pixel_y - start.1;
+
+                    (diff_x * diff_x + diff_y * diff_y).sqrt()
+                } else {
+                    let diff_x = pixel_x - start.0;
+                    let diff_y = pixel_y - start.1;
+
+                    let mut t = (diff_x * dx + diff_y * dy) / length_squared;
+                    t = t.clamp(0.0, 1.0);
+
+                    let closest_x = start.0 + t * dx;
+                    let closest_y = start.1 + t * dy;
+
+                    let dist_x = pixel_x - closest_x;
+                    let dist_y = pixel_y - closest_y;
+
+                    (dist_x * dist_x + dist_y * dist_y).sqrt()
+                };
+
+                let segment_coverage =
+                (1.0 - distance / radius).clamp(0.0, 1.0);
+
+                let index = row * width + col;
+
+                coverage[index] =
+                coverage[index].max(segment_coverage);
+            }
+        }
+    }
+
+    // Default osu! slider body gradient.
+    let border_portion = 0.128f32;
+    let gradient_portion = 1.0 - border_portion;
+    let aa_portion = 0.02f32;
+
+    let border = (25u8, 35u8, 55u8);
+
+    // RGBA output, row-major.
+    let mut rgba = Vec::with_capacity(width * height * 4);
+
+    for value in coverage {
+        let is_border = value <= border_portion;
+
+        let progress = ((value - border_portion) / gradient_portion)
+        .clamp(0.0, 1.0);
+
+        let accent_alpha = 0.8f32 - 0.5f32 * progress;
+
+        let mut alpha = if is_border {
+            1.0f32
+        } else {
+            accent_alpha
+        };
+
+        // SmoothPath outer-edge antialiasing.
+        alpha *= (value / aa_portion).clamp(0.0, 1.0);
+
+        let rgb = if is_border {
+            border
+        } else {
+            accent
+        };
+
+        rgba.push(rgb.0);
+        rgba.push(rgb.1);
+        rgba.push(rgb.2);
+        rgba.push((alpha * 255.0).clamp(0.0, 255.0) as u8);
+    }
+
+    Some((min_x, min_y, width, height, PyBytes::new(py, &rgba)))
+}
+
 #[pymodule]
 fn dodosu_rs(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(get_replay_data, m)?)?;
     m.add_function(wrap_pyfunction!(judge_replay, m)?)?;
     m.add_function(wrap_pyfunction!(get_beatmap_objects, m)?)?;
     m.add_function(wrap_pyfunction!(get_processed_beatmap, m)?)?;
+    m.add_function(wrap_pyfunction!(render_slider_body, m)?)?;
     Ok(())
 }
