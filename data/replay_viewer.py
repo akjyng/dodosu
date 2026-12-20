@@ -959,7 +959,11 @@ def main():
             beatmap_path = DATA_DIR / "maps" / replay["map_file"]
 
             stage_start = time.perf_counter()
-            map_objects = load_beatmap(beatmap_path)
+            map_objects = load_beatmap(
+                beatmap_path,
+                replay["mods"],
+                classic=True,
+            )
             map_time = (time.perf_counter() - stage_start) * 1000
 
             stage_start = time.perf_counter()
