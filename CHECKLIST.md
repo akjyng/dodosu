@@ -17,10 +17,10 @@
 - [ ] Download missing maps where possible; list the ones that can't be found (We need a beatmap mirror for that)
 
 ### Difficulty / strains
-- [ ] Compute strain values (aim, speed, etc.) per map with rosu-pp-py
+- [x] Compute strain values (aim, speed, etc.) per map with rosu-pp-py
 - [x] Handle mods correctly (DT/HT change timing, HR/EZ change difficulty)
-- [ ] Write per-map strains to Parquet (one row per map + mods + strain section)
-- [ ] Hand over small sample files early so alignment work can start
+- [x] Write per-map strains to Parquet (one row per map + mods + strain section)
+- [x] Hand over small sample files early so alignment work can start
 
 ### Break detection
 - [ ] Find gaps in play history using decided definition of a "break"
@@ -36,6 +36,9 @@
 ### Experiments
 - [ ] "Reward passes" pp rework, scored with the shared evaluation harness
 
+### Very Important
+- [ ] For some reason integrating osu-replay-judge directly has weird slider judgement which needs to be fixed 
+- [ ] rosu-pp has been implemented but there should be more data you could get from the library
 ---
 
 ## akjyng: lead, core analysis & evaluation
