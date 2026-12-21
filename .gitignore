@@ -1,40 +1,52 @@
-# Data
-data/**
-!data/**/
-!data/**/.gitkeep
 
-# Byte-compiled files
+# Replay and beatmap collections
+data/raw/
+data/processed/
+data/maps/
+data/parquet/
+
+# Compiled Python extension
+data/dodosu_rs.so
+data/dodosu_rs.pyd
+data/dodosu_rs.dylib
+
+# Rust build output
+target/
+**/target/
+
+# Python cache and bytecode
 __pycache__/
+data/__pycache__/
 *.py[codz]
 *$py.class
 
-#  Packaging
+# Packaging
 build/
 dist/
 *.egg-info/
 .eggs/
 *.egg
 
-# Environments / secrets
+# Environments and secrets
 .env
 .envrc
-.venv
+.venv/
 venv/
 env/
 
-# Jupyter 
-.ipynb_checkpoints
+# Jupyter
+.ipynb_checkpoints/
 
-# Tests / coverage
+# Tests and coverage
 .pytest_cache/
 .hypothesis/
 .coverage
 .coverage.*
 htmlcov/
 coverage.xml
-.cache
+.cache/
 
-# Type checkers / linters
+# Type checkers and linters
 .mypy_cache/
 .dmypy.json
 dmypy.json
@@ -43,10 +55,11 @@ dmypy.json
 # Logs
 *.log
 
-# Editors / OS
+# Editors and operating systems
 .vscode/
 .idea/
 tempCodeRunnerFile.py
 .DS_Store
 Thumbs.db
 *:Zone.Identifier
+*.so

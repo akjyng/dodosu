@@ -1,26 +1,26 @@
 ## gheanfoil: data pipeline, plots & experiments
 
 ### Setup
-- [ ] Setup python virtual env, confirm it runs
-- [ ] Review schema draft and comment before it's finalised
+- [x] Setup python virtual env, confirm it runs
+- [x] Review schema draft and comment before it's finalised
 
 ### Replay parsing
-- [ ] Pick a replay parsing library and parse a handful of .osr files by hand
-- [ ] Run the parser over all ~22k replays; log and count any failures
-- [ ] Extract per-replay metadata: timestamp, beatmap hash, mods, mode, score/acc/misses
-- [ ] Extract per-replay hit events: time of each hit/miss and its result (300/100/50/miss)
-- [ ] Write both to Parquet following the agreed schema
+- [x] Pick a replay parsing library and parse a handful of .osr files by hand
+- [x] Run the parser over all ~22k replays; log and count any failures
+- [x] Extract per-replay metadata: timestamp, beatmap hash, mods, mode, score/acc/misses
+- [x] Extract per-replay hit events: time of each hit/miss and its result (300/100/50/miss)
+- [x] Write both to Parquet following the agreed schema
 
 ### Matching replays to maps
-- [ ] Build a lookup from beatmap hash → .osu file in the Songs folder
-- [ ] Report the match rate (how many replays have their map available)
-- [ ] Download missing maps where possible; list the ones that can't be found
+- [x] Build a lookup from beatmap hash → .osu file in the Songs  (not in the songs folder but close enough)
+- [x] Report the match rate (how many replays have their map available)
+- [ ] Download missing maps where possible; list the ones that can't be found (We need a beatmap mirror for that)
 
 ### Difficulty / strains
-- [ ] Compute strain values (aim, speed, etc.) per map with rosu-pp-py
-- [ ] Handle mods correctly (DT/HT change timing, HR/EZ change difficulty)
-- [ ] Write per-map strains to Parquet (one row per map + mods + strain section)
-- [ ] Hand over small sample files early so alignment work can start
+- [x] Compute strain values (aim, speed, etc.) per map with rosu-pp-py
+- [x] Handle mods correctly (DT/HT change timing, HR/EZ change difficulty)
+- [x] Write per-map strains to Parquet (one row per map + mods + strain section)
+- [x] Hand over small sample files early so alignment work can start
 
 ### Break detection
 - [ ] Find gaps in play history using decided definition of a "break"
@@ -36,6 +36,9 @@
 ### Experiments
 - [ ] "Reward passes" pp rework, scored with the shared evaluation harness
 
+### Very Important
+- [ ] For some reason integrating osu-replay-judge directly has weird slider judgement which needs to be fixed 
+- [ ] rosu-pp has been implemented but there should be more data you could get from the library
 ---
 
 ## akjyng: lead, core analysis & evaluation
